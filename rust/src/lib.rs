@@ -19,8 +19,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::collections::{HashMap, VecDeque};
-use std::iter::repeat_n;
+use std::collections::HashMap;
 use std::sync::mpsc::{self, SendError};
 use std::thread;
 
@@ -30,11 +29,12 @@ pub use ngram::NGramFrequencySurprisal;
 pub mod errors;
 pub mod ngram;
 
-/// Calculate the contextual entropy for each word.
-/// Based on Wilcox et. al. Testing the Predictions of Surprisal Theory in 11 Languages
+/// Calculate the contextual entropy for each word, based on the frequency of the words.
+/// `context` defines the number of words used as context
+/// Based on Wilcox et. al., Testing the Predictions of Surprisal Theory in 11 Languages, https://doi.org/10.1162/tacl a 00612
 pub fn contextual_entropy<T, U, S: AsRef<str>>(
     texts: &T,
-    n: usize,
+    context: usize,
 ) -> Result<HashMap<String, f64>, Error>
 where
     U: Sync,
@@ -42,8 +42,8 @@ where
     for<'a> &'a T: IntoIterator<Item = &'a U>,
     for<'a> &'a U: IntoIterator<Item = &'a S>,
 {
-    if n == 0 {
-        return Err(Error::ZeroNGram);
+    if context == 0 {
+        return Err(Error::EmptyContext);
     }
 
     let texts: Vec<&U> = texts.into_iter().collect();
@@ -55,7 +55,7 @@ where
 
     // word frequencies
     let mut counts: HashMap<String, f64> = HashMap::new();
-    // for each word (suffix) all prefixes with their frequencies
+    // for each word (prefix) all suffixes with their frequencies
     let mut suffix_counts: HashMap<String, HashMap<String, f64>> = HashMap::new();
     thread::scope(|scope| -> Result<(), Error> {
         let (sender, receiver) =
@@ -69,22 +69,23 @@ where
                     let mut counts: HashMap<String, f64> = HashMap::new();
                     let mut suffix_counts: HashMap<String, HashMap<String, f64>> = HashMap::new();
                     for text in chunk {
-                        let mut parts: VecDeque<String> = repeat_n("_".to_string(), n - 1).collect();
-                        for word in *text {
+                        for(i,  word) in (*text).into_iter().enumerate() {
                             *counts
                                 .entry(word.as_ref().to_string())
                                 .or_insert(0.) += 1.;
 
-                            if n > 1 {
-                                let prefix: String = parts.iter().map(String::as_str).collect::<Vec<_>>().join("_");
-                                *suffix_counts
-                                    .entry(word.as_ref().to_string())
-                                    .or_default()
-                                    .entry(prefix)
-                                    .or_insert(0.) += 1.;
-                                parts.pop_front();
-                                parts.push_back(word.as_ref().to_string());
-                            }
+                            let suffix: String = (*text)
+                                .into_iter()
+                                .skip(i + 1)
+                                .take(context)
+                                .map(|w| w.as_ref())
+                                .collect::<Vec<_>>()
+                                .join("_");
+                            *suffix_counts
+                                .entry(word.as_ref().to_string())
+                                .or_default()
+                                .entry(suffix)
+                                .or_insert(0.) += 1.;
                         }
                     }
                     sender.send((counts, suffix_counts))?;

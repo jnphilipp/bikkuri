@@ -24,6 +24,7 @@ extern crate pyo3;
 #[macro_use]
 extern crate pyo3_built;
 
+use bikkurirs::contextual_entropy;
 use bikkurirs::errors::Error;
 use bikkurirs::ngram::NGramFrequencySurprisal;
 use pyo3::exceptions;
@@ -32,6 +33,7 @@ use pyo3::{
     Bound, PyErr, PyResult,
     types::{PyAny, PyAnyMethods, PyModule, PyModuleMethods},
 };
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 //#[allow(dead_code)]
@@ -58,6 +60,27 @@ fn register_submodules(
     Ok(())
 }
 
+#[pyfunction(name = "contextual_entropy")]
+#[pyo3(signature = (texts: "Iterable[Iterable[str]]", context: "int") -> "dict[str, float]")]
+fn contextual_entropy_py(
+    texts: &Bound<'_, PyAny>,
+    context: usize,
+) -> Result<HashMap<String, f64>, ErrorPy> {
+    let outer = texts.try_iter()?;
+    let mut vec_texts = vec![];
+    for outer_item in outer {
+        let inner_any = outer_item?;
+        let inner = inner_any.try_iter()?;
+        let mut vec_text = vec![];
+        for inner_item in inner {
+            let s: String = inner_item?.extract()?;
+            vec_text.push(s);
+        }
+        vec_texts.push(vec_text);
+    }
+    Ok(contextual_entropy(&vec_texts, context)?)
+}
+
 /// Error
 #[pyclass(name = "Error")]
 struct ErrorPy(Error);
@@ -71,6 +94,9 @@ impl From<Error> for ErrorPy {
 impl std::convert::From<ErrorPy> for PyErr {
     fn from(err: ErrorPy) -> Self {
         match err {
+            ErrorPy(Error::EmptyContext) => {
+                exceptions::PyRuntimeError::new_err("Context cannot be empty.".to_string())
+            }
             ErrorPy(Error::Io(ref e)) => exceptions::PyOSError::new_err(e.to_string()),
             ErrorPy(Error::Message(ref e)) => exceptions::PyRuntimeError::new_err(e.to_string()),
             ErrorPy(Error::MissingKey(ref e)) => exceptions::PyKeyError::new_err(e.to_string()),
@@ -189,6 +215,9 @@ pub mod bikkuri {
     use super::built_info;
     use super::register_submodules;
     use pyo3::prelude::*;
+
+    #[pymodule_export]
+    use super::contextual_entropy_py;
 
     #[pymodule_export]
     use super::errors;

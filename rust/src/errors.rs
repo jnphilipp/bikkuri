@@ -28,6 +28,7 @@ use std::num::ParseIntError;
 /// Error
 #[derive(Debug)]
 pub enum Error {
+    EmptyContext,
     Io(io::Error),
     Message(String),
     MissingKey(String),
@@ -43,6 +44,7 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
+            Error::EmptyContext => write!(f, "Context cannot be empty."),
             Error::Io(e) => e.fmt(f),
             Error::Message(msg) => write!(f, "{}", msg),
             Error::MissingKey(key) => write!(f, "Missing value for {key}."),
@@ -60,6 +62,7 @@ impl fmt::Display for Error {
 impl error::Error for Error {
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
         match *self {
+            Error::EmptyContext => None,
             Error::Io(ref e) => Some(e),
             Error::Message(_) => None,
             Error::MissingKey(_) => None,
