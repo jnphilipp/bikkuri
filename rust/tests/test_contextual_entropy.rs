@@ -23,7 +23,7 @@ extern crate bikkuri;
 #[macro_use]
 extern crate approx;
 
-use bikkuri::contextual_entropy;
+use bikkuri::ContextualEntropy;
 use std::error;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader};
@@ -47,199 +47,824 @@ fn read_sentences() -> io::Result<Vec<Vec<String>>> {
     Ok(texts)
 }
 
+fn texts() -> Vec<Vec<String>> {
+    vec![
+        vec![
+            "lorem".to_string(),
+            "ipsum".to_string(),
+            "doloret".to_string(),
+            "sit".to_string(),
+            "amet".to_string(),
+        ],
+        vec!["sit".to_string(), "amet".to_string(), "lorem".to_string()],
+        vec![
+            "lorem".to_string(),
+            "doloret".to_string(),
+            "amet".to_string(),
+        ],
+        vec!["ipsum".to_string(), "sit".to_string(), "amet".to_string()],
+        vec!["doloret".to_string(), "sit".to_string(), "amet".to_string()],
+        vec![
+            "lorem".to_string(),
+            "ipsum".to_string(),
+            "doloret".to_string(),
+            "sit".to_string(),
+            "amet".to_string(),
+        ],
+        vec![
+            "lorem".to_string(),
+            "ipsum".to_string(),
+            "sit".to_string(),
+            "amet".to_string(),
+            "sit".to_string(),
+            "amet".to_string(),
+        ],
+        vec![
+            "amet".to_string(),
+            "doloret".to_string(),
+            "lorem".to_string(),
+            "amet".to_string(),
+        ],
+        vec![
+            "ipsum".to_string(),
+            "sit".to_string(),
+            "amet".to_string(),
+            "doloret".to_string(),
+        ],
+        vec![
+            "lorem".to_string(),
+            "doloret".to_string(),
+            "amet".to_string(),
+            "ipsum".to_string(),
+        ],
+    ]
+}
+
 #[test]
-fn test_contextual_entropy() -> Result<(), Box<dyn error::Error>> {
-    let texts = vec![
-        vec!["lorem", "ipsum", "doloret", "sit", "amet"],
-        vec!["sit", "amet", "lorem"],
-        vec!["lorem", "doloret", "amet"],
-        vec!["ipsum", "sit", "amet"],
-        vec!["doloret", "sit", "amet"],
-        vec!["lorem", "ipsum", "doloret", "sit", "amet"],
-        vec!["lorem", "ipsum", "sit", "amet", "sit", "amet"],
-        vec!["amet", "doloret", "lorem", "amet"],
-        vec!["ipsum", "sit", "amet", "doloret"],
-        vec!["lorem", "doloret", "amet", "ipsum"],
-    ];
-    // context = 1
-    let values = contextual_entropy(&texts, 1)?;
+fn test_context_one() -> Result<(), Box<dyn error::Error>> {
+    let mut model = ContextualEntropy::new(1)?;
+    let texts = texts();
+    model.fit(&texts)?;
     assert_relative_eq!(
-        *values.get("lorem").unwrap(),
+        *model.get_entropy_values().get("lorem").unwrap(),
         1.8423709931771084,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("ipsum").unwrap(),
+        *model.get_entropy_values().get("ipsum").unwrap(),
         1.4591479170272448,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("doloret").unwrap(),
+        *model.get_entropy_values().get("doloret").unwrap(),
         1.8423709931771084,
         epsilon = 1e-9
     );
-    assert_eq!(*values.get("sit").unwrap(), 0.);
+    assert_eq!(*model.get_entropy_values().get("sit").unwrap(), 0.);
     assert_relative_eq!(
-        *values.get("amet").unwrap(),
+        *model.get_entropy_values().get("amet").unwrap(),
         1.780672129520887,
         epsilon = 1e-9
     );
-
-    // context = 2
-    let values = contextual_entropy(&texts, 2)?;
+    let entropy_texts = model.entropy(&texts)?;
     assert_relative_eq!(
-        *values.get("lorem").unwrap(),
-        2.235926350629032,
+        entropy_texts[0][0].1.unwrap(),
+        1.8423709931771084,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("ipsum").unwrap(),
+        entropy_texts[0][1].1.unwrap(),
+        1.4591479170272448,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[0][2].1.unwrap(),
+        1.8423709931771084,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[0][3].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[0][4].1.unwrap(),
+        1.780672129520887,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[1][0].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[1][1].1.unwrap(),
+        1.780672129520887,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[1][2].1.unwrap(),
+        1.8423709931771084,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[2][0].1.unwrap(),
+        1.8423709931771084,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[2][1].1.unwrap(),
+        1.8423709931771084,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[3][0].1.unwrap(),
+        1.4591479170272448,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[3][1].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[3][2].1.unwrap(),
+        1.780672129520887,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[4][0].1.unwrap(),
+        1.8423709931771084,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[4][1].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[4][2].1.unwrap(),
+        1.780672129520887,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[5][0].1.unwrap(),
+        1.8423709931771086,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[5][1].1.unwrap(),
         1.4591479170272446,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("doloret").unwrap(),
-        2.1280852788913944,
+        entropy_texts[5][2].1.unwrap(),
+        1.8423709931771086,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[5][3].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[5][4].1.unwrap(),
+        1.780672129520887,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("sit").unwrap(),
+        entropy_texts[6][0].1.unwrap(),
+        1.8423709931771084,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[6][1].1.unwrap(),
+        1.4591479170272448,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[6][2].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[6][3].1.unwrap(),
+        1.780672129520887,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[6][4].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[6][5].1.unwrap(),
+        1.780672129520887,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[7][0].1.unwrap(),
+        1.780672129520887,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[7][1].1.unwrap(),
+        1.8423709931771084,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[7][2].1.unwrap(),
+        1.8423709931771084,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[7][3].1.unwrap(),
+        1.780672129520887,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[8][0].1.unwrap(),
+        1.4591479170272448,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[8][1].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[8][2].1.unwrap(),
+        1.780672129520887,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[8][3].1.unwrap(),
+        1.8423709931771084,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[9][0].1.unwrap(),
+        1.8423709931771084,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[9][1].1.unwrap(),
+        1.8423709931771084,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[9][2].1.unwrap(),
+        1.780672129520887,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[9][3].1.unwrap(),
+        1.4591479170272448,
+        epsilon = 1e-9
+    );
+
+    Ok(())
+}
+
+#[test]
+fn test_context_two() -> Result<(), Box<dyn error::Error>> {
+    let mut model = ContextualEntropy::new(2)?;
+    let texts = texts();
+    model.fit(&texts)?;
+    assert_relative_eq!(
+        *model.get_entropy_values().get("_lorem").unwrap(),
+        0.970950594454669,
+        epsilon = 1e-9
+    );
+    assert_eq!(*model.get_entropy_values().get("_ipsum").unwrap(), 0.);
+    assert_eq!(*model.get_entropy_values().get("_doloret").unwrap(), 0.);
+    assert_eq!(*model.get_entropy_values().get("_sit").unwrap(), 0.);
+    assert_eq!(*model.get_entropy_values().get("_amet").unwrap(), 0.);
+    assert_relative_eq!(
+        *model.get_entropy_values().get("lorem_ipsum").unwrap(),
+        0.91829583405449,
+        epsilon = 1e-9
+    );
+    assert_eq!(
+        *model.get_entropy_values().get("lorem_doloret").unwrap(),
+        0.
+    );
+    assert_eq!(*model.get_entropy_values().get("lorem_amet").unwrap(), 0.);
+    assert_eq!(
+        *model.get_entropy_values().get("ipsum_doloret").unwrap(),
+        0.
+    );
+    assert_eq!(*model.get_entropy_values().get("ipsum_sit").unwrap(), 0.);
+    assert_eq!(
+        *model.get_entropy_values().get("doloret_lorem").unwrap(),
+        0.
+    );
+    assert_eq!(*model.get_entropy_values().get("doloret_sit").unwrap(), 0.);
+    assert_eq!(*model.get_entropy_values().get("doloret_amet").unwrap(), 1.);
+    assert_relative_eq!(
+        *model.get_entropy_values().get("sit_amet").unwrap(),
+        1.5487949406954,
+        epsilon = 1e-9
+    );
+    assert_eq!(*model.get_entropy_values().get("amet_lorem").unwrap(), 0.);
+    assert_eq!(*model.get_entropy_values().get("amet_ipsum").unwrap(), 0.);
+    assert_eq!(*model.get_entropy_values().get("amet_doloret").unwrap(), 1.);
+    assert_eq!(*model.get_entropy_values().get("amet_sit").unwrap(), 0.);
+
+    let entropy_texts = model.entropy(&texts)?;
+    assert_relative_eq!(
+        entropy_texts[0][0].1.unwrap(),
+        0.9709505944546686,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[0][1].1.unwrap(),
+        0.9182958340544896,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[0][2].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[0][3].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[0][4].1.unwrap(),
+        1.5487949406953985,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[1][0].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[1][1].1.unwrap(),
+        1.5487949406953985,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[1][2].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[2][0].1.unwrap(),
+        0.9709505944546686,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[2][1].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[3][0].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[3][1].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[3][2].1.unwrap(),
+        1.5487949406953985,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[4][0].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[4][1].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[4][2].1.unwrap(),
         1.5487949406953985,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("amet").unwrap(),
-        1.9473387961875537,
-        epsilon = 1e-9
-    );
-
-    // context = 3
-    let values = contextual_entropy(&texts, 3)?;
-    assert_relative_eq!(
-        *values.get("lorem").unwrap(),
-        2.5216406363433186,
+        entropy_texts[5][0].1.unwrap(),
+        0.9709505944546686,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("ipsum").unwrap(),
-        2.2516291673878226,
+        entropy_texts[5][1].1.unwrap(),
+        0.9182958340544896,
         epsilon = 1e-9
     );
+    assert_eq!(entropy_texts[5][2].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[5][3].1.unwrap(), 0.);
     assert_relative_eq!(
-        *values.get("doloret").unwrap(),
-        2.1280852788913944,
-        epsilon = 1e-9
-    );
-    assert_relative_eq!(
-        *values.get("sit").unwrap(),
+        entropy_texts[5][4].1.unwrap(),
         1.5487949406953985,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("amet").unwrap(),
-        1.9473387961875537,
+        entropy_texts[6][0].1.unwrap(),
+        0.9709505944546686,
         epsilon = 1e-9
     );
+    assert_relative_eq!(
+        entropy_texts[6][1].1.unwrap(),
+        0.9182958340544896,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[6][2].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[6][3].1.unwrap(),
+        1.5487949406953985,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[6][4].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[6][5].1.unwrap(),
+        1.5487949406953985,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[7][0].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[7][1].1.unwrap(), 1.);
+    assert_eq!(entropy_texts[7][2].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[7][3].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[8][0].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[8][1].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[8][2].1.unwrap(),
+        1.5487949406953985,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[8][3].1.unwrap(), 1.);
+    assert_relative_eq!(
+        entropy_texts[9][0].1.unwrap(),
+        0.9709505944546686,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[9][1].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[9][2].1.unwrap(), 1.);
+    assert_eq!(entropy_texts[9][3].1.unwrap(), 0.);
 
+    Ok(())
+}
+
+#[test]
+fn test_context_three() -> Result<(), Box<dyn error::Error>> {
+    let mut model = ContextualEntropy::new(3)?;
+    let texts = texts();
+    model.fit(&texts)?;
+    assert_eq!(*model.get_entropy_values().get("__amet").unwrap(), 0.);
+    assert_eq!(*model.get_entropy_values().get("__ipsum").unwrap(), 0.);
+    assert_eq!(*model.get_entropy_values().get("__doloret").unwrap(), 0.);
+    assert_relative_eq!(
+        *model.get_entropy_values().get("__lorem").unwrap(),
+        0.9709505944546686,
+        epsilon = 1e-09
+    );
+    assert_eq!(*model.get_entropy_values().get("__sit").unwrap(), 0.);
+    assert_eq!(
+        *model.get_entropy_values().get("_amet_doloret").unwrap(),
+        0.
+    );
+    assert_eq!(*model.get_entropy_values().get("_doloret_sit").unwrap(), 0.);
+    assert_eq!(
+        *model.get_entropy_values().get("_lorem_doloret").unwrap(),
+        0.
+    );
+    assert_eq!(*model.get_entropy_values().get("_sit_amet").unwrap(), 0.);
+    assert_relative_eq!(
+        *model.get_entropy_values().get("_lorem_ipsum").unwrap(),
+        0.9182958340544896,
+        epsilon = 1e-09
+    );
+    assert_eq!(*model.get_entropy_values().get("_ipsum_sit").unwrap(), 0.);
+    assert_eq!(
+        *model.get_entropy_values().get("amet_sit_amet").unwrap(),
+        0.
+    );
+    assert_eq!(
+        *model
+            .get_entropy_values()
+            .get("amet_doloret_lorem")
+            .unwrap(),
+        0.
+    );
+    assert_eq!(
+        *model
+            .get_entropy_values()
+            .get("doloret_amet_ipsum")
+            .unwrap(),
+        0.
+    );
+    assert_eq!(
+        *model
+            .get_entropy_values()
+            .get("doloret_lorem_amet")
+            .unwrap(),
+        0.
+    );
+    assert_eq!(
+        *model.get_entropy_values().get("doloret_sit_amet").unwrap(),
+        0.
+    );
+    assert_eq!(
+        *model.get_entropy_values().get("ipsum_doloret_sit").unwrap(),
+        0.
+    );
+    assert_relative_eq!(
+        *model.get_entropy_values().get("ipsum_sit_amet").unwrap(),
+        1.584962500721156,
+        epsilon = 1e-09
+    );
+    assert_eq!(
+        *model
+            .get_entropy_values()
+            .get("lorem_doloret_amet")
+            .unwrap(),
+        1.
+    );
+    assert_eq!(
+        *model
+            .get_entropy_values()
+            .get("lorem_ipsum_doloret")
+            .unwrap(),
+        0.
+    );
+    assert_eq!(
+        *model.get_entropy_values().get("lorem_ipsum_sit").unwrap(),
+        0.
+    );
+    assert_eq!(
+        *model.get_entropy_values().get("sit_amet_doloret").unwrap(),
+        0.
+    );
+    assert_eq!(
+        *model.get_entropy_values().get("sit_amet_lorem").unwrap(),
+        0.
+    );
+    assert_eq!(*model.get_entropy_values().get("sit_amet_sit").unwrap(), 0.);
+
+    let entropy_texts = model.entropy(&texts)?;
+    assert_relative_eq!(
+        entropy_texts[0][0].1.unwrap(),
+        0.9709505944546686,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[0][1].1.unwrap(),
+        0.9182958340544896,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[0][2].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[0][3].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[0][4].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[1][0].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[1][1].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[1][2].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[2][0].1.unwrap(),
+        0.9709505944546686,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[2][1].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[3][0].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[3][1].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[3][2].1.unwrap(),
+        1.584962500721156,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[4][0].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[4][1].1.unwrap(), 0.);
+    assert_relative_eq!(entropy_texts[4][2].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[5][0].1.unwrap(),
+        0.9709505944546686,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[5][1].1.unwrap(),
+        0.9182958340544896,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[5][2].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[5][3].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[5][4].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[6][0].1.unwrap(),
+        0.9709505944546686,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[6][1].1.unwrap(),
+        0.9182958340544896,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[6][2].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[6][3].1.unwrap(),
+        1.584962500721156,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[6][4].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[6][5].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[7][0].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[7][1].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[7][2].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[7][3].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[8][0].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[8][1].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[8][2].1.unwrap(),
+        1.584962500721156,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[8][3].1.unwrap(), 0.);
+    assert_relative_eq!(
+        entropy_texts[9][0].1.unwrap(),
+        0.9709505944546686,
+        epsilon = 1e-9
+    );
+    assert_eq!(entropy_texts[9][1].1.unwrap(), 0.);
+    assert_relative_eq!(entropy_texts[9][2].1.unwrap(), 1., epsilon = 1e-9);
+    assert_eq!(entropy_texts[9][3].1.unwrap(), 0.);
+
+    Ok(())
+}
+
+#[test]
+fn test_wortschatz() -> Result<(), Box<dyn error::Error>> {
     let texts = read_sentences()?;
     // context = 1
+    let mut model = ContextualEntropy::new(1)?;
     let start = std::time::Instant::now();
-    let values = contextual_entropy(&texts, 1)?;
+    model.fit(&texts)?;
     println!(
-        "  contextual entropy runtime for eng_news_2025_100K with context=1: {:?}",
+        "  contextual entropy (context=1) fit runtime for eng_news_2025_100K: {:?}",
         start.elapsed()
     );
     assert_relative_eq!(
-        *values.get("million").unwrap(),
+        *model.get_entropy_values().get("million").unwrap(),
         6.882494248556106,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("as").unwrap(),
+        *model.get_entropy_values().get("as").unwrap(),
         7.489671601289207,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("report").unwrap(),
+        *model.get_entropy_values().get("report").unwrap(),
         5.81250689264506,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("problem").unwrap(),
+        *model.get_entropy_values().get("problem").unwrap(),
         4.956215857964339,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("we").unwrap(),
+        *model.get_entropy_values().get("we").unwrap(),
+        6.4480505105172785,
+        epsilon = 1e-9
+    );
+
+    let start = std::time::Instant::now();
+    let entropy_texts = model.entropy(&texts)?;
+    println!(
+        "  contextual entropy (context=1) entropy runtime for eng_news_2025_100K: {:?}",
+        start.elapsed()
+    );
+    assert_relative_eq!(
+        entropy_texts[3][3].1.unwrap(),
+        6.882494248556106,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[4384][12].1.unwrap(),
+        6.882494248556106,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[16][10].1.unwrap(),
+        7.489671601289207,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[50625][14].1.unwrap(),
+        7.489671601289207,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[126][11].1.unwrap(),
+        5.81250689264506,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[51707][19].1.unwrap(),
+        5.81250689264506,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[49804][7].1.unwrap(),
+        4.956215857964339,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[98878][6].1.unwrap(),
+        4.956215857964339,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[12][17].1.unwrap(),
+        6.4480505105172785,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[3145][29].1.unwrap(),
         6.4480505105172785,
         epsilon = 1e-9
     );
 
     // context = 2
+    let mut model = ContextualEntropy::new(2)?;
     let start = std::time::Instant::now();
-    let values = contextual_entropy(&texts, 2)?;
+    model.fit(&texts)?;
     println!(
-        "  contextual entropy runtime for eng_news_2025_100K with context=2: {:?}",
+        "  contextual entropy (context=2) fit runtime for eng_news_2025_100K: {:?}",
         start.elapsed()
     );
     assert_relative_eq!(
-        *values.get("million").unwrap(),
-        8.756642614860082,
+        *model.get_entropy_values().get("NUM_million").unwrap(),
+        6.70806929833376,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("as").unwrap(),
-        12.031848623450957,
+        *model.get_entropy_values().get("such_as").unwrap(),
+        8.183560369784512,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("report").unwrap(),
-        7.682049196312378,
+        *model.get_entropy_values().get("a_report").unwrap(),
+        2.6349134152526053,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("problem").unwrap(),
-        6.449930704285283,
+        *model.get_entropy_values().get("major_problem").unwrap(),
+        1.584962500721156,
         epsilon = 1e-9
     );
     assert_relative_eq!(
-        *values.get("we").unwrap(),
-        10.796571153014252,
+        *model.get_entropy_values().get("and_we").unwrap(),
+        5.415150180751652,
+        epsilon = 1e-9
+    );
+
+    let start = std::time::Instant::now();
+    let entropy_texts = model.entropy(&texts)?;
+    println!(
+        "  contextual entropy (context=2) entropy runtime for eng_news_2025_100K: {:?}",
+        start.elapsed()
+    );
+    assert_relative_eq!(
+        entropy_texts[3][3].1.unwrap(),
+        6.70806929833376,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[4384][12].1.unwrap(),
+        6.70806929833376,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[16][10].1.unwrap(),
+        8.183560369784512,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[50625][14].1.unwrap(),
+        8.183560369784512,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[126][11].1.unwrap(),
+        2.6349134152526053,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[51707][19].1.unwrap(),
+        2.6349134152526053,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[49804][7].1.unwrap(),
+        1.584962500721156,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[98878][6].1.unwrap(),
+        1.584962500721156,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[12][17].1.unwrap(),
+        5.415150180751652,
+        epsilon = 1e-9
+    );
+    assert_relative_eq!(
+        entropy_texts[3145][29].1.unwrap(),
+        5.415150180751652,
         epsilon = 1e-9
     );
 
     // context = 3
+    let mut model = ContextualEntropy::new(3)?;
     let start = std::time::Instant::now();
-    let values = contextual_entropy(&texts, 3)?;
+    model.fit(&texts)?;
     println!(
-        "  contextual entropy runtime for eng_news_2025_100K with context=3: {:?}",
+        "  contextual entropy (context=3) fit time for eng_news_2025_100K: {:?}",
         start.elapsed()
     );
     assert_relative_eq!(
-        *values.get("million").unwrap(),
-        9.02219225247866,
+        *model.get_entropy_values().get("the_NUM_million").unwrap(),
+        4.681727678869737,
         epsilon = 1e-9
     );
+    assert_eq!(*model.get_entropy_values().get("ways_such_as").unwrap(), 0.);
     assert_relative_eq!(
-        *values.get("as").unwrap(),
-        13.05313236711925,
+        *model.get_entropy_values().get("in_a_report").unwrap(),
+        0.26608434215313453,
         epsilon = 1e-9
     );
+    assert_eq!(
+        *model.get_entropy_values().get("a_major_problem").unwrap(),
+        1.
+    );
+    assert_eq!(*model.get_entropy_values().get("next_and_we").unwrap(), 0.);
+
+    let start = std::time::Instant::now();
+    let entropy_texts = model.entropy(&texts)?;
+    println!(
+        "  contextual entropy (context=3) entropy runtime for eng_news_2025_100K: {:?}",
+        start.elapsed()
+    );
+    assert_relative_eq!(entropy_texts[3][3].1.unwrap(), 2.0, epsilon = 1e-9);
     assert_relative_eq!(
-        *values.get("report").unwrap(),
-        8.65880756596732,
+        entropy_texts[4384][12].1.unwrap(),
+        4.681727678869736,
         epsilon = 1e-9
     );
+    assert_eq!(entropy_texts[16][10].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[50625][14].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[126][11].1.unwrap(), 0.);
     assert_relative_eq!(
-        *values.get("problem").unwrap(),
-        6.711890170778621,
+        entropy_texts[51707][19].1.unwrap(),
+        0.26608434215313453,
         epsilon = 1e-9
     );
-    assert_relative_eq!(
-        *values.get("we").unwrap(),
-        12.330019963035356,
-        epsilon = 1e-9
-    );
+    assert_eq!(entropy_texts[49804][7].1.unwrap(), 1.);
+    assert_eq!(entropy_texts[98878][6].1.unwrap(), 1.);
+    assert_eq!(entropy_texts[12][17].1.unwrap(), 0.);
+    assert_eq!(entropy_texts[3145][29].1.unwrap(), 0.);
 
     Ok(())
 }

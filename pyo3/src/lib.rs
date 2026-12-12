@@ -24,7 +24,7 @@ extern crate pyo3;
 #[macro_use]
 extern crate pyo3_built;
 
-use bikkurirs::contextual_entropy;
+use bikkurirs::ContextualEntropy;
 use bikkurirs::errors::Error;
 use bikkurirs::ngram::NGramFrequencySurprisal;
 use pyo3::exceptions;
@@ -58,27 +58,6 @@ fn register_submodules(
     }
 
     Ok(())
-}
-
-#[pyfunction(name = "contextual_entropy")]
-#[pyo3(signature = (texts: "Iterable[Iterable[str]]", context: "int") -> "dict[str, float]")]
-fn contextual_entropy_py(
-    texts: &Bound<'_, PyAny>,
-    context: usize,
-) -> Result<HashMap<String, f64>, ErrorPy> {
-    let outer = texts.try_iter()?;
-    let mut vec_texts = vec![];
-    for outer_item in outer {
-        let inner_any = outer_item?;
-        let inner = inner_any.try_iter()?;
-        let mut vec_text = vec![];
-        for inner_item in inner {
-            let s: String = inner_item?.extract()?;
-            vec_text.push(s);
-        }
-        vec_texts.push(vec_text);
-    }
-    Ok(contextual_entropy(&vec_texts, context)?)
 }
 
 /// Error
@@ -210,6 +189,80 @@ impl NGramFrequencySurprisalPy {
     }
 }
 
+/// Calculates the surprisal of words, using Shannon Information, based on n-gram frequency.
+#[pyclass(eq, name = "ContextualEntropy")]
+#[derive(PartialEq)]
+struct ContextualEntropyPy {
+    model: ContextualEntropy,
+}
+
+#[pymethods]
+impl ContextualEntropyPy {
+    #[new]
+    fn __new__(n: usize) -> Result<Self, ErrorPy> {
+        Ok(ContextualEntropyPy {
+            model: ContextualEntropy::new(n)?,
+        })
+    }
+
+    pub fn __str__(&self) -> String {
+        self.model.to_string()
+    }
+
+    /// Get context.
+    #[pyo3(signature = () -> "int")]
+    fn get_context(&self) -> &usize {
+        self.model.get_context()
+    }
+
+    /// Get entropy values.
+    #[pyo3(signature = () -> "dict[str, float]")]
+    fn get_entropy_values(&self) -> &HashMap<String, f64> {
+        self.model.get_entropy_values()
+    }
+
+    /// Calculate the underlying frequencies for the later entropy calculations.
+    /// Multiple calls will update the frequencies.
+    #[pyo3(signature = (texts: "Iterable[Iterable[str]]") -> "None")]
+    pub fn fit(&mut self, texts: &Bound<'_, PyAny>) -> Result<(), ErrorPy> {
+        let outer = texts.try_iter()?;
+        let mut vec_texts = vec![];
+        for outer_item in outer {
+            let inner_any = outer_item?;
+            let inner = inner_any.try_iter()?;
+            let mut vec_text = vec![];
+            for inner_item in inner {
+                let s: String = inner_item?.extract()?;
+                vec_text.push(s);
+            }
+            vec_texts.push(vec_text);
+        }
+        self.model.fit(&vec_texts)?;
+        Ok(())
+    }
+
+    /// Calculate the contextual entropy for each word in each given text.
+    #[pyo3(signature = (texts: "Iterable[Iterable[str]]") -> "list[list[tuple[str, float | None]]] | None")]
+    pub fn entropy(
+        &self,
+        texts: &Bound<'_, PyAny>,
+    ) -> Result<Vec<Vec<(String, Option<f64>)>>, ErrorPy> {
+        let outer = texts.try_iter()?;
+        let mut vec_texts = vec![];
+        for outer_item in outer {
+            let inner_any = outer_item?;
+            let inner = inner_any.try_iter()?;
+            let mut vec_text = vec![];
+            for inner_item in inner {
+                let s: String = inner_item?.extract()?;
+                vec_text.push(s);
+            }
+            vec_texts.push(vec_text);
+        }
+        Ok(self.model.entropy(&vec_texts)?)
+    }
+}
+
 #[pyo3::pymodule]
 pub mod bikkuri {
     use super::built_info;
@@ -217,7 +270,7 @@ pub mod bikkuri {
     use pyo3::prelude::*;
 
     #[pymodule_export]
-    use super::contextual_entropy_py;
+    use super::ContextualEntropyPy;
 
     #[pymodule_export]
     use super::errors;
