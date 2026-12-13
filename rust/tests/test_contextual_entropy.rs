@@ -26,6 +26,7 @@ extern crate tempdir;
 
 use bikkuri::ContextualEntropy;
 use bikkuri::errors::Error;
+use bikkuri::traits::{Load, Save, Train};
 use std::error;
 use std::fs::File;
 use std::io::prelude::*;
@@ -108,7 +109,7 @@ fn texts() -> Vec<Vec<String>> {
 fn test_context_one() -> Result<(), Box<dyn error::Error>> {
     let mut model = ContextualEntropy::new(1)?;
     let texts = texts();
-    model.fit(&texts)?;
+    model.train(&texts)?;
     assert_relative_eq!(
         *model.get_entropy_values().get("lorem").unwrap(),
         1.8423709931771084,
@@ -302,7 +303,7 @@ fn test_context_one() -> Result<(), Box<dyn error::Error>> {
 fn test_context_two() -> Result<(), Box<dyn error::Error>> {
     let mut model = ContextualEntropy::new(2)?;
     let texts = texts();
-    model.fit(&texts)?;
+    model.train(&texts)?;
     assert_relative_eq!(
         *model.get_entropy_values().get("_lorem").unwrap(),
         0.970950594454669,
@@ -455,7 +456,7 @@ fn test_context_two() -> Result<(), Box<dyn error::Error>> {
 fn test_context_three() -> Result<(), Box<dyn error::Error>> {
     let mut model = ContextualEntropy::new(3)?;
     let texts = texts();
-    model.fit(&texts)?;
+    model.train(&texts)?;
     assert_eq!(*model.get_entropy_values().get("__amet").unwrap(), 0.);
     assert_eq!(*model.get_entropy_values().get("__ipsum").unwrap(), 0.);
     assert_eq!(*model.get_entropy_values().get("__doloret").unwrap(), 0.);
@@ -641,7 +642,7 @@ fn test_wortschatz() -> Result<(), Box<dyn error::Error>> {
     // context = 1
     let mut model = ContextualEntropy::new(1)?;
     let start = std::time::Instant::now();
-    model.fit(&texts)?;
+    model.train(&texts)?;
     println!(
         "  contextual entropy (context=1) fit runtime for eng_news_2025_100K: {:?}",
         start.elapsed()
@@ -732,7 +733,7 @@ fn test_wortschatz() -> Result<(), Box<dyn error::Error>> {
     // context = 2
     let mut model = ContextualEntropy::new(2)?;
     let start = std::time::Instant::now();
-    model.fit(&texts)?;
+    model.train(&texts)?;
     println!(
         "  contextual entropy (context=2) fit runtime for eng_news_2025_100K: {:?}",
         start.elapsed()
@@ -823,7 +824,7 @@ fn test_wortschatz() -> Result<(), Box<dyn error::Error>> {
     // context = 3
     let mut model = ContextualEntropy::new(3)?;
     let start = std::time::Instant::now();
-    model.fit(&texts)?;
+    model.train(&texts)?;
     println!(
         "  contextual entropy (context=3) fit time for eng_news_2025_100K: {:?}",
         start.elapsed()
@@ -878,12 +879,12 @@ fn test_from_into_str() -> Result<(), Box<dyn error::Error>> {
     let texts = texts();
     let mut model = ContextualEntropy::new(1)?;
     assert_eq!(model.to_string().parse::<ContextualEntropy>()?, model);
-    model.fit(&texts)?;
+    model.train(&texts)?;
     assert_eq!(model.to_string().parse::<ContextualEntropy>()?, model);
 
     let mut model = ContextualEntropy::new(2)?;
     assert_eq!(model.to_string().parse::<ContextualEntropy>()?, model);
-    model.fit(&texts)?;
+    model.train(&texts)?;
     assert_eq!(model.to_string().parse::<ContextualEntropy>()?, model);
 
     let p = "".parse::<ContextualEntropy>();
@@ -942,7 +943,7 @@ fn test_save_and_load() -> Result<(), Box<dyn error::Error>> {
 
     let texts = texts();
     let mut model = ContextualEntropy::new(2)?;
-    model.fit(&texts)?;
+    model.train(&texts)?;
     model.save(&path)?;
     assert_eq!(ContextualEntropy::load(&path)?, model);
 

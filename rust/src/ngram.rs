@@ -20,17 +20,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::errors::Error;
+use crate::traits::{Load, Save, Train};
 use crate::utils::{escape, unescape};
 
 use regex::Regex;
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
-use std::fs::File;
-use std::io;
-use std::io::Write;
-use std::io::prelude::*;
 use std::iter::repeat_n;
-use std::path::Path;
 use std::str::FromStr;
 use std::sync::mpsc::{self, SendError};
 use std::thread;
@@ -66,108 +62,6 @@ impl NGramFrequencySurprisal {
     /// Get n.
     pub fn get_n(&self) -> &usize {
         &self.n
-    }
-
-    /// Load from a JSON-file.
-    pub fn load(path: &Path) -> Result<NGramFrequencySurprisal, Error> {
-        let mut s = String::new();
-        {
-            let mut file = File::open(path)?;
-            file.read_to_string(&mut s)?;
-        }
-
-        Ok(s.parse::<NGramFrequencySurprisal>()?)
-    }
-
-    /// Calculate the underlying frequencies for the later surprisal calculations.
-    /// Multiple calls will update the frequencies.
-    pub fn fit<T, U, S: AsRef<str>>(&mut self, texts: &T) -> Result<(), Error>
-    where
-        U: Sync,
-        S: AsRef<str> + Sync,
-        for<'a> &'a T: IntoIterator<Item = &'a U>,
-        for<'a> &'a U: IntoIterator<Item = &'a S>,
-    {
-        if self.n == 0 {
-            return Err(Error::ZeroNGram);
-        }
-
-        let n = self.n;
-        let texts: Vec<&U> = texts.into_iter().collect();
-        let num_workers = thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(2)
-            - 1;
-        let chunk_size = (texts.len() / num_workers).max(10);
-        thread::scope(|scope| -> Result<(), Error> {
-            let (sender, receiver) =
-                mpsc::channel::<(HashMap<String, i64>, HashMap<String, HashMap<String, i64>>)>();
-
-            let handles: Vec<_> = texts
-                .chunks(chunk_size)
-                .map(|chunk| {
-                    let sender = sender.clone();
-                    scope.spawn(move || -> Result<(), SendError<(HashMap<String, i64>, HashMap<String, HashMap<String, i64>>)>> {
-                        let mut counts: HashMap<String, i64> = HashMap::new();
-                        let mut suffix_counts: HashMap<String, HashMap<String, i64>> = HashMap::new();
-                        for text in chunk {
-                            let mut parts: VecDeque<String> = repeat_n("_".to_string(), n - 1).collect();
-                            for word in *text {
-                                *counts
-                                    .entry(word.as_ref().to_string())
-                                    .or_insert(0) += 1;
-
-                                if n > 1 {
-                                    let prefix: String = parts.iter().map(String::as_str).collect::<Vec<_>>().join("_");
-                                    *suffix_counts
-                                        .entry(word.as_ref().to_string())
-                                        .or_default()
-                                        .entry(prefix)
-                                        .or_insert(0) += 1;
-                                    parts.pop_front();
-                                    parts.push_back(word.as_ref().to_string());
-                                }
-                            }
-                        }
-                        sender.send((counts, suffix_counts))?;
-                        Ok(())
-                    })
-                }).collect();
-
-            drop(sender);
-
-            for (counts, suffix_counts) in receiver {
-                for (word, count) in counts {
-                    *self.counts.entry(word).or_insert(0) += count;
-                }
-
-                for (word, prefixes) in suffix_counts {
-                    let suffix = self.suffix_counts.entry(word).or_default();
-                    for (prefix, count) in prefixes {
-                        *suffix.entry(prefix).or_insert(0) += count;
-                    }
-                }
-            }
-
-            for handle in handles {
-                match handle.join() {
-                    Ok(Ok(())) => {}
-                    Ok(Err(_send_error)) => {
-                        return Err(Error::WorkerSend);
-                    }
-                    Err(_panic_payload) => {
-                        return Err(Error::WorkerPanicked);
-                    }
-                }
-            }
-
-            Ok(())
-        })
-    }
-
-    /// Save to a file.
-    pub fn save(&self, path: &Path) -> io::Result<()> {
-        write!(File::create(path)?, "{}", self)
     }
 
     /// Calculate the surprisal for each word in each given text.
@@ -292,6 +186,97 @@ impl NGramFrequencySurprisal {
             }
 
             Ok(surprisal_texts)
+        })
+    }
+}
+
+impl Load for NGramFrequencySurprisal {}
+impl Save for NGramFrequencySurprisal {}
+
+impl Train for NGramFrequencySurprisal {
+    /// Calculate the underlying frequencies for the later surprisal calculations.
+    /// Multiple calls will update the frequencies.
+    fn train<T, U, S: AsRef<str>>(&mut self, texts: &T) -> Result<(), Error>
+    where
+        U: Sync,
+        S: AsRef<str> + Sync,
+        for<'a> &'a T: IntoIterator<Item = &'a U>,
+        for<'a> &'a U: IntoIterator<Item = &'a S>,
+    {
+        if self.n == 0 {
+            return Err(Error::ZeroNGram);
+        }
+
+        let n = self.n;
+        let texts: Vec<&U> = texts.into_iter().collect();
+        let num_workers = thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2)
+            - 1;
+        let chunk_size = (texts.len() / num_workers).max(10);
+        thread::scope(|scope| -> Result<(), Error> {
+            let (sender, receiver) =
+                mpsc::channel::<(HashMap<String, i64>, HashMap<String, HashMap<String, i64>>)>();
+
+            let handles: Vec<_> = texts
+                .chunks(chunk_size)
+                .map(|chunk| {
+                    let sender = sender.clone();
+                    scope.spawn(move || -> Result<(), SendError<(HashMap<String, i64>, HashMap<String, HashMap<String, i64>>)>> {
+                        let mut counts: HashMap<String, i64> = HashMap::new();
+                        let mut suffix_counts: HashMap<String, HashMap<String, i64>> = HashMap::new();
+                        for text in chunk {
+                            let mut parts: VecDeque<String> = repeat_n("_".to_string(), n - 1).collect();
+                            for word in *text {
+                                *counts
+                                    .entry(word.as_ref().to_string())
+                                    .or_insert(0) += 1;
+
+                                if n > 1 {
+                                    let prefix: String = parts.iter().map(String::as_str).collect::<Vec<_>>().join("_");
+                                    *suffix_counts
+                                        .entry(word.as_ref().to_string())
+                                        .or_default()
+                                        .entry(prefix)
+                                        .or_insert(0) += 1;
+                                    parts.pop_front();
+                                    parts.push_back(word.as_ref().to_string());
+                                }
+                            }
+                        }
+                        sender.send((counts, suffix_counts))?;
+                        Ok(())
+                    })
+                }).collect();
+
+            drop(sender);
+
+            for (counts, suffix_counts) in receiver {
+                for (word, count) in counts {
+                    *self.counts.entry(word).or_insert(0) += count;
+                }
+
+                for (word, prefixes) in suffix_counts {
+                    let suffix = self.suffix_counts.entry(word).or_default();
+                    for (prefix, count) in prefixes {
+                        *suffix.entry(prefix).or_insert(0) += count;
+                    }
+                }
+            }
+
+            for handle in handles {
+                match handle.join() {
+                    Ok(Ok(())) => {}
+                    Ok(Err(_send_error)) => {
+                        return Err(Error::WorkerSend);
+                    }
+                    Err(_panic_payload) => {
+                        return Err(Error::WorkerPanicked);
+                    }
+                }
+            }
+
+            Ok(())
         })
     }
 }

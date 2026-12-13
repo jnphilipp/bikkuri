@@ -27,6 +27,7 @@ extern crate pyo3_built;
 use bikkurirs::ContextualEntropy;
 use bikkurirs::errors::Error;
 use bikkurirs::ngram::NGramFrequencySurprisal;
+use bikkurirs::traits::{Load, Save, Train};
 use pyo3::exceptions;
 use pyo3::prelude::*;
 use pyo3::{
@@ -178,7 +179,7 @@ impl NGramFrequencySurprisalPy {
     /// Calculate the underlying frequencies for the later surprisal calculations.
     /// Multiple calls will update the frequencies.
     #[pyo3(signature = (texts: "Iterable[Iterable[str]]") -> "None")]
-    pub fn fit(&mut self, texts: &Bound<'_, PyAny>) -> Result<(), ErrorPy> {
+    pub fn train(&mut self, texts: &Bound<'_, PyAny>) -> Result<(), ErrorPy> {
         let outer = texts.try_iter()?;
         let mut vec_texts = vec![];
         for outer_item in outer {
@@ -191,7 +192,7 @@ impl NGramFrequencySurprisalPy {
             }
             vec_texts.push(vec_text);
         }
-        self.model.fit(&vec_texts)?;
+        self.model.train(&vec_texts)?;
         Ok(())
     }
 
@@ -273,7 +274,7 @@ impl ContextualEntropyPy {
     /// Calculate the underlying frequencies for the later entropy calculations.
     /// Multiple calls will update the frequencies.
     #[pyo3(signature = (texts: "Iterable[Iterable[str]]") -> "None")]
-    pub fn fit(&mut self, texts: &Bound<'_, PyAny>) -> Result<(), ErrorPy> {
+    pub fn train(&mut self, texts: &Bound<'_, PyAny>) -> Result<(), ErrorPy> {
         let outer = texts.try_iter()?;
         let mut vec_texts = vec![];
         for outer_item in outer {
@@ -286,7 +287,7 @@ impl ContextualEntropyPy {
             }
             vec_texts.push(vec_text);
         }
-        self.model.fit(&vec_texts)?;
+        self.model.train(&vec_texts)?;
         Ok(())
     }
 

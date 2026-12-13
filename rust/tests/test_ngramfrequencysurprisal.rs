@@ -24,6 +24,7 @@ extern crate tempdir;
 
 use bikkuri::errors::Error;
 use bikkuri::ngram::NGramFrequencySurprisal;
+use bikkuri::traits::{Load, Save, Train};
 use std::error;
 use std::fs::File;
 use std::io::prelude::*;
@@ -485,7 +486,7 @@ fn test_unigram_frequency_surprisal() -> Result<(), Box<dyn error::Error>> {
             .is_err()
     );
     let texts = get_texts();
-    model.fit(&texts)?;
+    model.train(&texts)?;
     assert_eq!(
         vec![
             vec![
@@ -545,7 +546,7 @@ fn test_unigram_frequency_surprisal() -> Result<(), Box<dyn error::Error>> {
     let mut model3 = NGramFrequencySurprisal::new(1)?;
     let texts = read_sentences()?;
     let start = std::time::Instant::now();
-    model3.fit(&texts)?;
+    model3.train(&texts)?;
     println!(
         "  unigram fit time for eng_news_2025_100K: {:?}",
         start.elapsed()
@@ -581,7 +582,7 @@ fn test_bigram_surprisal() -> Result<(), Box<dyn error::Error>> {
             .is_err()
     );
     let texts = get_texts();
-    model.fit(&texts)?;
+    model.train(&texts)?;
     assert_eq!(
         vec![
             vec![
@@ -642,7 +643,7 @@ fn test_bigram_surprisal() -> Result<(), Box<dyn error::Error>> {
     let mut model3 = NGramFrequencySurprisal::new(2)?;
     let texts = read_sentences()?;
     let start = std::time::Instant::now();
-    model3.fit(&texts)?;
+    model3.train(&texts)?;
     println!(
         "  bigram fit time for eng_news_2025_100K: {:?}",
         start.elapsed()
@@ -679,7 +680,7 @@ fn test_trigram_frequency_surprisal() -> Result<(), Box<dyn error::Error>> {
             .is_err()
     );
     let texts = get_texts();
-    model.fit(&texts)?;
+    model.train(&texts)?;
     assert_eq!(
         vec![
             vec![
@@ -740,7 +741,7 @@ fn test_trigram_frequency_surprisal() -> Result<(), Box<dyn error::Error>> {
     let mut model3 = NGramFrequencySurprisal::new(3)?;
     let texts = read_sentences()?;
     let start = std::time::Instant::now();
-    model3.fit(&texts)?;
+    model3.train(&texts)?;
     println!(
         "  trigram fit time for eng_news_2025_100K: {:?}",
         start.elapsed()
@@ -765,19 +766,19 @@ fn test_from_into_str() -> Result<(), Box<dyn error::Error>> {
     let mut model = NGramFrequencySurprisal::new(1)?;
     assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
     let texts = get_texts();
-    model.fit(&texts)?;
+    model.train(&texts)?;
     assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
 
     let mut model = NGramFrequencySurprisal::new(2)?;
     assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
     let texts = get_texts();
-    model.fit(&texts)?;
+    model.train(&texts)?;
     assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
 
     let mut model = NGramFrequencySurprisal::new(3)?;
     assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
     let texts = get_texts();
-    model.fit(&texts)?;
+    model.train(&texts)?;
     assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
 
     let p = "".parse::<NGramFrequencySurprisal>();

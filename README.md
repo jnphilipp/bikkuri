@@ -14,7 +14,7 @@ from bikkuri.ngram import NGramFrequencySurprisal
 
 
 unigram_surprisal = NGramFrequencySurprisal(1)
-unigram_surprisal.fit([
+unigram_surprisal.train([
     ["lorem", "ipsum", "dolor", "sit", "amet", ...],
     ["convallis", "fringilla", "dignissim", "massa", ...],
     ...
@@ -32,7 +32,7 @@ extern crate bikkuri;
 use bikkuri::ngram::NGramFrequencySurprisal;
 
 let mut unigram_surprisal = NGramFrequencySurprisal::new(1);
-unigram_surprisal.fit(&vec![
+unigram_surprisal.train(&vec![
     vec!["lorem", "ipsum", "dolor", "sit", "amet", ...],
     vec!["convallis", "fringilla", "dignissim", "massa", ...],
     ...

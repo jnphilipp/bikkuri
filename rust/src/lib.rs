@@ -28,3 +28,4 @@ pub use ngram::NGramFrequencySurprisal;
 
 pub mod errors;
 pub mod ngram;
+pub mod traits;

@@ -20,16 +20,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::errors::Error;
+use crate::traits::{Load, Save, Train};
 use crate::utils::{escape, unescape};
 
 use regex::Regex;
 use std::collections::HashMap;
 use std::fmt;
-use std::fs::File;
-use std::io;
-use std::io::Write;
-use std::io::prelude::*;
-use std::path::Path;
 use std::str::FromStr;
 use std::sync::mpsc::{self, SendError};
 use std::thread;
@@ -77,20 +73,107 @@ impl ContextualEntropy {
         &self.entropy_values
     }
 
-    /// Load from a JSON-file.
-    pub fn load(path: &Path) -> Result<ContextualEntropy, Error> {
-        let mut s = String::new();
+    /// Calculate the contextual entropy for each word in each given text.
+    pub fn entropy<T, U, S: AsRef<str>>(
+        &self,
+        texts: &T,
+    ) -> Result<Vec<Vec<(String, Option<f64>)>>, Error>
+    where
+        U: Sync,
+        S: AsRef<str> + Sync,
+        for<'a> &'a T: IntoIterator<Item = &'a U>,
+        for<'a> &'a U: IntoIterator<Item = &'a S>,
+    {
+        if self.context == 0 {
+            return Err(Error::EmptyContext);
+        }
+        if self.counts.is_empty() || self.suffix_counts.is_empty() || self.entropy_values.is_empty()
         {
-            let mut file = File::open(path)?;
-            file.read_to_string(&mut s)?;
+            return Err(Error::ModelUntrained);
         }
 
-        Ok(s.parse::<ContextualEntropy>()?)
-    }
+        let context = self.context;
+        let texts: Vec<&U> = texts.into_iter().collect();
 
+        let num_workers = thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2)
+            - 1;
+        let chunk_size = (texts.len() / num_workers).max(10);
+        thread::scope(|scope| -> Result<Vec<Vec<(String, Option<f64>)>>, Error> {
+            let (sender, receiver) = mpsc::channel::<(usize, Vec<Vec<(String, Option<f64>)>>)>();
+
+            let handles: Vec<_> = texts
+                .chunks(chunk_size)
+                .enumerate()
+                .map(|(chunk_index, chunk)| {
+                    let sender = sender.clone();
+                    scope.spawn(
+                        move || -> Result<(), SendError<(usize, Vec<Vec<(String, Option<f64>)>>)>> {
+                            let mut entropy_texts: Vec<Vec<(String, Option<f64>)>> = vec![];
+                            for text in chunk {
+                                let mut entropy_text: Vec<(String, Option<f64>)> = vec![];
+                                let mut padded: Vec<&str> = Vec::new();
+                                padded.extend(std::iter::repeat("").take(context - 1));
+                                padded.extend((*text).into_iter().map(|w| w.as_ref()));
+                                padded.push("");
+                                for (i, word) in padded.iter().enumerate() {
+                                    if word.is_empty() {
+                                        continue;
+                                    }
+
+                                    entropy_text.push(
+                                        (
+                                            word.to_string(),
+                                            self.entropy_values.get(
+                                                &padded[i - (context - 1)..=i].join("_")
+                                            ).copied()
+                                        )
+                                    );
+                                }
+                                entropy_texts.push(entropy_text);
+                            }
+                            sender.send((chunk_index, entropy_texts))?;
+                            Ok(())
+                        },
+                    )
+                })
+                .collect();
+
+            drop(sender);
+
+            let mut entropy_texts: Vec<Vec<(String, Option<f64>)>> = vec![vec![]; texts.len()];
+            for (chunk_index, stexts) in receiver {
+                for (j, stext) in stexts.into_iter().enumerate() {
+                    let i = chunk_index * chunk_size + j;
+                    entropy_texts[i] = stext;
+                }
+            }
+
+            for handle in handles {
+                match handle.join() {
+                    Ok(Ok(())) => {}
+                    Ok(Err(_send_error)) => {
+                        return Err(Error::WorkerSend);
+                    }
+                    Err(_panic_payload) => {
+                        return Err(Error::WorkerPanicked);
+                    }
+                }
+            }
+
+            Ok(entropy_texts)
+        })
+    }
+}
+
+impl Load for ContextualEntropy {}
+impl Save for ContextualEntropy {}
+
+impl Train for ContextualEntropy {
     /// Calculate the underlying frequencies for the later entropy calculations.
     /// Multiple calls will update the frequencies.
-    pub fn fit<T, U, S: AsRef<str>>(&mut self, texts: &T) -> Result<(), Error>
+    fn train<T, U, S: AsRef<str>>(&mut self, texts: &T) -> Result<(), Error>
     where
         U: Sync,
         S: AsRef<str> + Sync,
@@ -241,104 +324,6 @@ impl ContextualEntropy {
         })?;
 
         Ok(())
-    }
-
-    /// Calculate the contextual entropy for each word in each given text.
-    pub fn entropy<T, U, S: AsRef<str>>(
-        &self,
-        texts: &T,
-    ) -> Result<Vec<Vec<(String, Option<f64>)>>, Error>
-    where
-        U: Sync,
-        S: AsRef<str> + Sync,
-        for<'a> &'a T: IntoIterator<Item = &'a U>,
-        for<'a> &'a U: IntoIterator<Item = &'a S>,
-    {
-        if self.context == 0 {
-            return Err(Error::EmptyContext);
-        }
-        if self.counts.is_empty() || self.suffix_counts.is_empty() || self.entropy_values.is_empty()
-        {
-            return Err(Error::ModelUntrained);
-        }
-
-        let context = self.context;
-        let texts: Vec<&U> = texts.into_iter().collect();
-
-        let num_workers = thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(2)
-            - 1;
-        let chunk_size = (texts.len() / num_workers).max(10);
-        thread::scope(|scope| -> Result<Vec<Vec<(String, Option<f64>)>>, Error> {
-            let (sender, receiver) = mpsc::channel::<(usize, Vec<Vec<(String, Option<f64>)>>)>();
-
-            let handles: Vec<_> = texts
-                .chunks(chunk_size)
-                .enumerate()
-                .map(|(chunk_index, chunk)| {
-                    let sender = sender.clone();
-                    scope.spawn(
-                        move || -> Result<(), SendError<(usize, Vec<Vec<(String, Option<f64>)>>)>> {
-                            let mut entropy_texts: Vec<Vec<(String, Option<f64>)>> = vec![];
-                            for text in chunk {
-                                let mut entropy_text: Vec<(String, Option<f64>)> = vec![];
-                                let mut padded: Vec<&str> = Vec::new();
-                                padded.extend(std::iter::repeat("").take(context - 1));
-                                padded.extend((*text).into_iter().map(|w| w.as_ref()));
-                                padded.push("");
-                                for (i, word) in padded.iter().enumerate() {
-                                    if word.is_empty() {
-                                        continue;
-                                    }
-
-                                    entropy_text.push(
-                                        (
-                                            word.to_string(),
-                                            self.entropy_values.get(
-                                                &padded[i - (context - 1)..=i].join("_")
-                                            ).copied()
-                                        )
-                                    );
-                                }
-                                entropy_texts.push(entropy_text);
-                            }
-                            sender.send((chunk_index, entropy_texts))?;
-                            Ok(())
-                        },
-                    )
-                })
-                .collect();
-
-            drop(sender);
-
-            let mut entropy_texts: Vec<Vec<(String, Option<f64>)>> = vec![vec![]; texts.len()];
-            for (chunk_index, stexts) in receiver {
-                for (j, stext) in stexts.into_iter().enumerate() {
-                    let i = chunk_index * chunk_size + j;
-                    entropy_texts[i] = stext;
-                }
-            }
-
-            for handle in handles {
-                match handle.join() {
-                    Ok(Ok(())) => {}
-                    Ok(Err(_send_error)) => {
-                        return Err(Error::WorkerSend);
-                    }
-                    Err(_panic_payload) => {
-                        return Err(Error::WorkerPanicked);
-                    }
-                }
-            }
-
-            Ok(entropy_texts)
-        })
-    }
-
-    /// Save to a file.
-    pub fn save(&self, path: &Path) -> io::Result<()> {
-        write!(File::create(path)?, "{}", self)
     }
 }
 
