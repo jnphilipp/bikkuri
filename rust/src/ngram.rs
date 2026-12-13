@@ -20,6 +20,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::errors::Error;
+use crate::utils::{escape, unescape};
 
 use regex::Regex;
 use std::collections::{HashMap, VecDeque};
@@ -33,6 +34,7 @@ use std::path::Path;
 use std::str::FromStr;
 use std::sync::mpsc::{self, SendError};
 use std::thread;
+use time::{UtcDateTime, format_description::well_known::Rfc3339};
 
 /// Calculates the surprisal of words, using Shannon Information, based on n-gram frequency.
 #[derive(Clone, Debug)]
@@ -40,6 +42,7 @@ pub struct NGramFrequencySurprisal {
     n: usize,
     counts: HashMap<String, i64>,
     suffix_counts: HashMap<String, HashMap<String, i64>>,
+    meta: HashMap<String, String>,
 }
 
 impl NGramFrequencySurprisal {
@@ -47,10 +50,16 @@ impl NGramFrequencySurprisal {
         if n == 0 {
             return Err(Error::ZeroNGram);
         }
+        let now = UtcDateTime::now();
+        let meta: HashMap<String, String> = HashMap::from([
+            ("version".to_string(), env!("CARGO_PKG_VERSION").to_string()),
+            ("created_at".to_string(), now.format(&Rfc3339).unwrap()),
+        ]);
         Ok(NGramFrequencySurprisal {
             n,
             counts: HashMap::new(),
             suffix_counts: HashMap::new(),
+            meta,
         })
     }
 
@@ -290,8 +299,23 @@ impl NGramFrequencySurprisal {
 impl fmt::Display for NGramFrequencySurprisal {
     /// Display a n-gram frequency surprisal as a JSON str.
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{{\"n\":{},", self.n)?;
-        write!(f, "\"counts\":{{")?;
+        write!(f, "{{\"__meta__\":{{")?;
+        let mut keys: Vec<String> = self.meta.clone().into_keys().collect();
+        keys.sort_unstable();
+        let mut iter = keys.iter().peekable();
+        while let Some(key) = iter.next() {
+            write!(
+                f,
+                "\"{}\":\"{}\"",
+                escape(key),
+                escape(self.meta.get(key).unwrap())
+            )?;
+            if !iter.peek().is_none() {
+                write!(f, ",")?;
+            }
+        }
+
+        write!(f, "}},\"n\":{},\"counts\":{{", self.n)?;
         let mut keys: Vec<String> = self.counts.clone().into_keys().collect();
         keys.sort_unstable();
         let mut iter = keys.iter().peekable();
@@ -334,7 +358,7 @@ impl FromStr for NGramFrequencySurprisal {
     type Err = Error;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let re = Regex::new(
-            r#"^\{"n":(?<n>\d+),\"counts\":(?<counts>\{.*\}),\"suffix_counts\":(?<suffix_counts>\{.*\})\}\s*$"#,
+            r#"^\{"__meta__":(?<meta>\{.*\}),"n":(?<n>\d+),\"counts\":(?<counts>\{.*\}),\"suffix_counts\":(?<suffix_counts>\{.*\})\}\s*$"#,
         )?;
 
         match re.captures(s) {
@@ -345,27 +369,38 @@ impl FromStr for NGramFrequencySurprisal {
                 }
                 let mut counts: HashMap<String, i64> = HashMap::new();
                 let mut suffix_counts: HashMap<String, HashMap<String, i64>> = HashMap::new();
+                let mut meta: HashMap<String, String> = HashMap::new();
 
-                let re = Regex::new(r#""(?<word>[^"]+)":(?<count>\d+)"#)?;
-                for (_, [word, count]) in re.captures_iter(&caps["counts"]).map(|c| c.extract()) {
-                    counts.insert(word.to_string(), count.parse::<i64>()?);
+                let re = Regex::new(
+                    r#""(?<key>(?:\\\\\"|[^"])*?)":"(?<value>(?:\\\\\"|[^"])*?)"(,|\})"#,
+                )?;
+                for (_, [key, value, _]) in re.captures_iter(&caps["meta"]).map(|c| c.extract()) {
+                    meta.insert(unescape(&key)?, unescape(&value)?);
                 }
 
-                let re = Regex::new(r#""(?<word>[^"]+)":\{(?<suffixes>[^\}]*)\}"#)?;
-                for (_, [word, suffixes]) in re
+                let re = Regex::new(r#""(?<word>(?:\\\\\"|[^"])*?)":(?<count>\d+)(,|\})"#)?;
+                for (_, [word, count, _]) in re.captures_iter(&caps["counts"]).map(|c| c.extract())
+                {
+                    counts.insert(unescape(&word)?, count.parse::<i64>()?);
+                }
+
+                let re =
+                    Regex::new(r#""(?<word>(?:\\\\\"|[^"])*?)":\{(?<suffixes>[^\}]*)\}(,|\})"#)?;
+                for (_, [word, suffixes, _]) in re
                     .captures_iter(&caps["suffix_counts"])
                     .map(|c| c.extract())
                 {
-                    if !counts.contains_key(word) {
-                        return Err(Error::UnrecognisedFormat);
+                    if !counts.contains_key(&unescape(&word)?) {
+                        return Err(Error::MissingKey(unescape(&word)?));
                     }
 
                     let mut scounts: HashMap<String, i64> = HashMap::new();
-                    let re = Regex::new(r#""(?<suffix>[^"]+)":(?<count>\d+)"#)?;
-                    for (_, [suffix, count]) in re.captures_iter(&suffixes).map(|c| c.extract()) {
-                        scounts.insert(suffix.to_string(), count.parse::<i64>()?);
+                    let re = Regex::new(r#""(?<suffix>(?:\\\\\"|[^"])*?)":(?<count>\d+)(,|$)"#)?;
+                    for (_, [suffix, count, _]) in re.captures_iter(&suffixes).map(|c| c.extract())
+                    {
+                        scounts.insert(unescape(&suffix)?, count.parse::<i64>()?);
                     }
-                    suffix_counts.insert(word.to_string(), scounts);
+                    suffix_counts.insert(unescape(&word)?, scounts);
                 }
 
                 if n > 1
@@ -381,26 +416,34 @@ impl FromStr for NGramFrequencySurprisal {
                     n,
                     counts,
                     suffix_counts,
+                    meta,
                 })
             }
             None => {
                 let re = Regex::new(r#"^\{"#)?;
                 if re.is_match(s) {
-                    let re = Regex::new(r#"^\{"n":"#)?;
+                    let re = Regex::new(r#"^\{"__meta__":"#)?;
                     if re.is_match(s) {
-                        let re = Regex::new(r#"^\{"n":\d+,"counts":"#)?;
+                        let re = Regex::new(r#"^\{"__meta__":.+?,"n":"#)?;
                         if re.is_match(s) {
-                            let re = Regex::new(r#"^\{"n":\d+,"counts":.+?,"suffix_counts":"#)?;
+                            let re = Regex::new(r#"^\{"__meta__":.+?,"n":\d+,"counts":"#)?;
                             if re.is_match(s) {
-                                Err(Error::UnrecognisedFormat)
+                                let re = Regex::new(
+                                    r#"^\{"__meta__":.+?,"n":\d+,"counts":.+?,"suffix_counts":"#,
+                                )?;
+                                if re.is_match(s) {
+                                    Err(Error::UnrecognisedFormat)
+                                } else {
+                                    Err(Error::MissingKey("suffix_counts".to_string()))
+                                }
                             } else {
-                                Err(Error::MissingKey("suffix_counts".to_string()))
+                                Err(Error::MissingKey("counts".to_string()))
                             }
                         } else {
-                            Err(Error::MissingKey("counts".to_string()))
+                            Err(Error::MissingKey("n".to_string()))
                         }
                     } else {
-                        Err(Error::MissingKey("n".to_string()))
+                        Err(Error::MissingKey("__meta__".to_string()))
                     }
                 } else {
                     Err(Error::UnrecognisedFormat)
