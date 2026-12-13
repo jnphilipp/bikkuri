@@ -839,7 +839,6 @@ fn test_from_into_str() -> Result<(), Box<dyn error::Error>> {
 
     let p = "[]".parse::<NGramFrequencySurprisal>();
     assert!(p.is_err());
-    assert!(p.is_err());
     assert!(matches!(p, Err(Error::UnrecognisedFormat)));
 
     let p = "{}".parse::<NGramFrequencySurprisal>();
