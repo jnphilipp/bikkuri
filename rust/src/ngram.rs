@@ -55,8 +55,8 @@ impl NGramFrequencySurprisal {
     }
 
     /// Get n.
-    pub fn get_n(self) -> usize {
-        self.n
+    pub fn get_n(&self) -> &usize {
+        &self.n
     }
 
     /// Load from a JSON-file.

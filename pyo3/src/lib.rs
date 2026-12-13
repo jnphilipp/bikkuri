@@ -169,6 +169,12 @@ impl NGramFrequencySurprisalPy {
         })
     }
 
+    /// Get n.
+    #[pyo3(signature = () -> "int")]
+    fn get_n(&self) -> &usize {
+        self.model.get_n()
+    }
+
     /// Calculate the underlying frequencies for the later surprisal calculations.
     /// Multiple calls will update the frequencies.
     #[pyo3(signature = (texts: "Iterable[Iterable[str]]") -> "None")]
