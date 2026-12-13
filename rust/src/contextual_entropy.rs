@@ -361,8 +361,7 @@ impl fmt::Display for ContextualEntropy {
             }
         }
 
-        write!(f, "}},\"context\":{},", self.context)?;
-        write!(f, "\"counts\":{{")?;
+        write!(f, "}},\"context\":{},\"counts\":{{", self.context)?;
         let mut keys: Vec<String> = self.counts.clone().into_keys().collect();
         keys.sort_unstable();
         let mut iter = keys.iter().peekable();
@@ -446,35 +445,40 @@ impl FromStr for ContextualEntropy {
                 let mut entropy_values: HashMap<String, f64> = HashMap::new();
                 let mut meta: HashMap<String, String> = HashMap::new();
 
-                let re = Regex::new(r#""(?<key>[^"]+)":"(?<value>[^"]+)""#)?;
-                for (_, [key, value]) in re.captures_iter(&caps["meta"]).map(|c| c.extract()) {
+                let re = Regex::new(
+                    r#""(?<key>(?:\\\\\"|[^"])*?)":"(?<value>(?:\\\\\"|[^"])*?)"(,|\})"#,
+                )?;
+                for (_, [key, value, _]) in re.captures_iter(&caps["meta"]).map(|c| c.extract()) {
                     meta.insert(unescape(&key)?, unescape(&value)?);
                 }
 
-                let re = Regex::new(r#""(?<word>[^"]+)":(?<count>\d+)"#)?;
-                for (_, [word, count]) in re.captures_iter(&caps["counts"]).map(|c| c.extract()) {
+                let re = Regex::new(r#""(?<word>(?:\\\\\"|[^"])*?)":(?<count>\d+)(,|\})"#)?;
+                for (_, [word, count, _]) in re.captures_iter(&caps["counts"]).map(|c| c.extract())
+                {
                     counts.insert(unescape(&word)?, count.parse::<i64>()?);
                 }
 
-                let re = Regex::new(r#""(?<word>[^"]+)":\{(?<suffixes>[^\}]*)\}"#)?;
-                for (_, [word, suffixes]) in re
+                let re =
+                    Regex::new(r#""(?<word>(?:\\\\\"|[^"])*?)":\{(?<suffixes>[^\}]*)\}(,|\})"#)?;
+                for (_, [word, suffixes, _]) in re
                     .captures_iter(&caps["suffix_counts"])
                     .map(|c| c.extract())
                 {
                     if !counts.contains_key(&unescape(&word)?) {
-                        return Err(Error::UnrecognisedFormat);
+                        return Err(Error::MissingKey(unescape(&word)?));
                     }
 
                     let mut scounts: HashMap<String, i64> = HashMap::new();
-                    let re = Regex::new(r#""(?<suffix>[^"]*)":(?<count>\d+)"#)?;
-                    for (_, [suffix, count]) in re.captures_iter(&suffixes).map(|c| c.extract()) {
+                    let re = Regex::new(r#""(?<suffix>(?:\\\\\"|[^"])*?)":(?<count>\d+)(,|$)"#)?;
+                    for (_, [suffix, count, _]) in re.captures_iter(&suffixes).map(|c| c.extract())
+                    {
                         scounts.insert(unescape(&suffix)?, count.parse::<i64>()?);
                     }
                     suffix_counts.insert(unescape(&word)?, scounts);
                 }
 
-                let re = Regex::new(r#""(?<word>[^"]+)":(?<entropy>[-\d\.]+)"#)?;
-                for (_, [word, entropy]) in re
+                let re = Regex::new(r#""(?<word>(?:\\\\\"|[^"])*?)":(?<entropy>[-\d\.]+)(,|\})"#)?;
+                for (_, [word, entropy, _]) in re
                     .captures_iter(&caps["entropy_values"])
                     .map(|c| c.extract())
                 {
