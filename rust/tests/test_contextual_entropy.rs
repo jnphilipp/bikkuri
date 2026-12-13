@@ -19,14 +19,18 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-extern crate bikkuri;
 #[macro_use]
 extern crate approx;
+extern crate bikkuri;
+extern crate tempdir;
 
 use bikkuri::ContextualEntropy;
+use bikkuri::errors::Error;
 use std::error;
 use std::fs::File;
+use std::io::prelude::*;
 use std::io::{self, BufRead, BufReader};
+use tempdir::TempDir;
 
 fn read_sentences() -> io::Result<Vec<Vec<String>>> {
     let file = File::open("../resources/eng_news_2025_100K-sentences-tokenized.txt")?;
@@ -865,6 +869,82 @@ fn test_wortschatz() -> Result<(), Box<dyn error::Error>> {
     assert_eq!(entropy_texts[98878][6].1.unwrap(), 1.);
     assert_eq!(entropy_texts[12][17].1.unwrap(), 0.);
     assert_eq!(entropy_texts[3145][29].1.unwrap(), 0.);
+
+    Ok(())
+}
+
+#[test]
+fn test_from_into_str() -> Result<(), Box<dyn error::Error>> {
+    let texts = texts();
+    let mut model = ContextualEntropy::new(1)?;
+    assert_eq!(model.to_string().parse::<ContextualEntropy>()?, model);
+    model.fit(&texts)?;
+    assert_eq!(model.to_string().parse::<ContextualEntropy>()?, model);
+
+    let mut model = ContextualEntropy::new(2)?;
+    assert_eq!(model.to_string().parse::<ContextualEntropy>()?, model);
+    model.fit(&texts)?;
+    assert_eq!(model.to_string().parse::<ContextualEntropy>()?, model);
+
+    let p = "".parse::<ContextualEntropy>();
+    assert!(p.is_err());
+    assert!(matches!(p, Err(Error::UnrecognisedFormat)));
+
+    let p = "[]".parse::<ContextualEntropy>();
+    assert!(p.is_err());
+    assert!(matches!(p, Err(Error::UnrecognisedFormat)));
+
+    let p = "{}".parse::<ContextualEntropy>();
+    assert!(p.is_err());
+    assert!(matches!(p, Err(Error::MissingKey(_))));
+
+    let p = "{\"__meta__\":{\"version\":\"0.0.0\"}}".parse::<ContextualEntropy>();
+    assert!(p.is_err());
+    assert!(matches!(p, Err(Error::MissingKey(_))));
+
+    let p = "{\"__meta__\":{\"version\":\"0.0.0\"},\"context\":2}".parse::<ContextualEntropy>();
+    assert!(p.is_err());
+    assert!(matches!(p, Err(Error::MissingKey(_))));
+
+    let p = "{\"__meta__\":{\"version\":\"0.0.0\"},\"context\":2,\"counts\":{}}"
+        .parse::<ContextualEntropy>();
+    assert!(p.is_err());
+    assert!(matches!(p, Err(Error::MissingKey(_))));
+
+    let p =
+        "{\"__meta__\":{\"version\":\"0.0.0\"},\"context\":2,\"counts\":{},\"suffix_counts\":{}}"
+            .parse::<ContextualEntropy>();
+    assert!(p.is_err());
+    assert!(matches!(p, Err(Error::MissingKey(_))));
+
+    let p = "{\"__meta__\":{\"version\":\"0.0.0\"},\"context\":2,\"counts\":{},\"suffix_counts\":{},\"entropy_values\":{}}".parse::<ContextualEntropy>();
+    assert!(p.is_ok());
+
+    Ok(())
+}
+
+#[test]
+fn test_save_and_load() -> Result<(), Box<dyn error::Error>> {
+    let tmp_dir = TempDir::new("ngram_test")?;
+    let path = tmp_dir.path().join("context_entropy.json");
+
+    let mut f = File::create(&path)?;
+    f.write_all(b"[]")?;
+    let r = ContextualEntropy::load(&path);
+    assert!(r.is_err());
+    assert!(matches!(r, Err(Error::UnrecognisedFormat)));
+
+    let mut f = File::create(&path)?;
+    f.write_all(b"{}")?;
+    let r = ContextualEntropy::load(&path);
+    assert!(r.is_err());
+    assert!(matches!(r, Err(Error::MissingKey(_))));
+
+    let texts = texts();
+    let mut model = ContextualEntropy::new(2)?;
+    model.fit(&texts)?;
+    model.save(&path)?;
+    assert_eq!(ContextualEntropy::load(&path)?, model);
 
     Ok(())
 }

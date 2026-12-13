@@ -77,13 +77,38 @@ impl std::convert::From<ErrorPy> for PyErr {
                 exceptions::PyRuntimeError::new_err("Context cannot be empty.".to_string())
             }
             ErrorPy(Error::Io(ref e)) => exceptions::PyOSError::new_err(e.to_string()),
+            ErrorPy(Error::InvalidCodePoint(ref e)) => {
+                exceptions::PyValueError::new_err(e.to_string())
+            }
+            ErrorPy(Error::InvalidEscape(ref e)) => {
+                exceptions::PyValueError::new_err(e.to_string())
+            }
+            ErrorPy(Error::InvalidHexDigit(ref e)) => {
+                exceptions::PyValueError::new_err(e.to_string())
+            }
+            ErrorPy(Error::InvalidLowSurrogate(ref e)) => {
+                exceptions::PyValueError::new_err(e.to_string())
+            }
             ErrorPy(Error::Message(ref e)) => exceptions::PyRuntimeError::new_err(e.to_string()),
             ErrorPy(Error::MissingKey(ref e)) => exceptions::PyKeyError::new_err(e.to_string()),
             ErrorPy(Error::ModelUntrained) => exceptions::PyRuntimeError::new_err(
                 "The model is untrained and cannot be used yet.".to_string(),
             ),
+            ErrorPy(Error::ParseFloat(ref e)) => exceptions::PyValueError::new_err(e.to_string()),
             ErrorPy(Error::ParseInt(ref e)) => exceptions::PyValueError::new_err(e.to_string()),
             ErrorPy(Error::Regex(ref e)) => exceptions::PySyntaxError::new_err(e.to_string()),
+            ErrorPy(Error::TralingBackslash) => {
+                exceptions::PyValueError::new_err("Trailing backslash.".to_string())
+            }
+            ErrorPy(Error::TruncatedUnicodeEscape) => {
+                exceptions::PyUnicodeError::new_err("Truncated \\u escape.".to_string())
+            }
+            ErrorPy(Error::UnpairedHighSurrogate(ref e)) => {
+                exceptions::PyValueError::new_err(e.to_string())
+            }
+            ErrorPy(Error::UnpairedLowSurrogate(ref e)) => {
+                exceptions::PyValueError::new_err(e.to_string())
+            }
             ErrorPy(Error::UnrecognisedFormat) => {
                 exceptions::PyValueError::new_err("Unrecognised format.".to_string())
             }
@@ -209,6 +234,24 @@ impl ContextualEntropyPy {
         self.model.to_string()
     }
 
+    /// Create from a JSON string.
+    #[staticmethod]
+    #[pyo3(signature = (s: "str") -> "ContextualEntropy")]
+    fn from_str(s: String) -> Result<Self, ErrorPy> {
+        Ok(ContextualEntropyPy {
+            model: s.parse::<ContextualEntropy>()?,
+        })
+    }
+
+    /// Load from a JSON file.
+    #[staticmethod]
+    #[pyo3(signature = (path: "Path") -> "ContextualEntropy")]
+    fn load(path: PathBuf) -> Result<Self, ErrorPy> {
+        Ok(ContextualEntropyPy {
+            model: ContextualEntropy::load(path.as_path())?,
+        })
+    }
+
     /// Get context.
     #[pyo3(signature = () -> "int")]
     fn get_context(&self) -> &usize {
@@ -239,6 +282,12 @@ impl ContextualEntropyPy {
         }
         self.model.fit(&vec_texts)?;
         Ok(())
+    }
+
+    /// Save to a JSON-file.
+    #[pyo3(signature = (path: "Path") -> "None")]
+    pub fn save(&self, path: PathBuf) -> PyResult<()> {
+        Ok(self.model.save(path.as_path())?)
     }
 
     /// Calculate the contextual entropy for each word in each given text.

@@ -21,6 +21,7 @@ crate-type = ["lib"]
 
 [dependencies]
 regex = "1.12.4"
+time = { version = "0.3.55", features = ["formatting"] }
 
 [dev-dependencies]
 approx = "0.5.1"

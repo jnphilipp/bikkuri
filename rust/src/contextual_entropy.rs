@@ -20,10 +20,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::errors::Error;
+use crate::utils::{escape, unescape};
 
+use regex::Regex;
 use std::collections::HashMap;
+use std::fmt;
+use std::fs::File;
+use std::io;
+use std::io::Write;
+use std::io::prelude::*;
+use std::path::Path;
+use std::str::FromStr;
 use std::sync::mpsc::{self, SendError};
 use std::thread;
+use time::{UtcDateTime, format_description::well_known::Rfc3339};
 
 /// Calculate the contextual entropy for each word, based on the frequency of the words.
 /// `context` defines the number of words used as context
@@ -34,6 +44,7 @@ pub struct ContextualEntropy {
     counts: HashMap<String, i64>,
     suffix_counts: HashMap<String, HashMap<String, i64>>,
     entropy_values: HashMap<String, f64>,
+    meta: HashMap<String, String>,
 }
 
 impl ContextualEntropy {
@@ -42,11 +53,17 @@ impl ContextualEntropy {
         if context == 0 {
             return Err(Error::EmptyContext);
         }
+        let now = UtcDateTime::now();
+        let meta: HashMap<String, String> = HashMap::from([
+            ("version".to_string(), env!("CARGO_PKG_VERSION").to_string()),
+            ("created_at".to_string(), now.format(&Rfc3339).unwrap()),
+        ]);
         Ok(ContextualEntropy {
             context,
             counts: HashMap::new(),
             suffix_counts: HashMap::new(),
             entropy_values: HashMap::new(),
+            meta,
         })
     }
 
@@ -58,6 +75,17 @@ impl ContextualEntropy {
     /// Get entropy values.
     pub fn get_entropy_values(&self) -> &HashMap<String, f64> {
         &self.entropy_values
+    }
+
+    /// Load from a JSON-file.
+    pub fn load(path: &Path) -> Result<ContextualEntropy, Error> {
+        let mut s = String::new();
+        {
+            let mut file = File::open(path)?;
+            file.read_to_string(&mut s)?;
+        }
+
+        Ok(s.parse::<ContextualEntropy>()?)
     }
 
     /// Calculate the underlying frequencies for the later entropy calculations.
@@ -307,11 +335,215 @@ impl ContextualEntropy {
             Ok(entropy_texts)
         })
     }
+
+    /// Save to a file.
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        write!(File::create(path)?, "{}", self)
+    }
+}
+
+impl fmt::Display for ContextualEntropy {
+    /// Display a n-gram frequency surprisal as a JSON str.
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{{\"__meta__\":{{")?;
+        let mut keys: Vec<String> = self.meta.clone().into_keys().collect();
+        keys.sort_unstable();
+        let mut iter = keys.iter().peekable();
+        while let Some(key) = iter.next() {
+            write!(
+                f,
+                "\"{}\":\"{}\"",
+                escape(key),
+                escape(self.meta.get(key).unwrap())
+            )?;
+            if !iter.peek().is_none() {
+                write!(f, ",")?;
+            }
+        }
+
+        write!(f, "}},\"context\":{},", self.context)?;
+        write!(f, "\"counts\":{{")?;
+        let mut keys: Vec<String> = self.counts.clone().into_keys().collect();
+        keys.sort_unstable();
+        let mut iter = keys.iter().peekable();
+        while let Some(key) = iter.next() {
+            write!(f, "\"{}\":{}", escape(key), self.counts.get(key).unwrap())?;
+            if !iter.peek().is_none() {
+                write!(f, ",")?;
+            }
+        }
+
+        write!(f, "}},\"suffix_counts\":{{")?;
+        keys = self.suffix_counts.clone().into_keys().collect();
+        keys.sort_unstable();
+        let mut iter = keys.iter().peekable();
+        while let Some(key) = iter.next() {
+            write!(f, "\"{}\":{{", escape(key))?;
+
+            let mut skeys: Vec<String> = self
+                .suffix_counts
+                .get(key)
+                .unwrap()
+                .clone()
+                .into_keys()
+                .collect();
+            skeys.sort_unstable();
+            let mut siter = skeys.iter().peekable();
+            while let Some(skey) = siter.next() {
+                write!(
+                    f,
+                    "\"{}\":{}",
+                    escape(skey),
+                    self.suffix_counts.get(key).unwrap().get(skey).unwrap()
+                )?;
+                if !siter.peek().is_none() {
+                    write!(f, ",")?;
+                }
+            }
+
+            write!(f, "}}")?;
+            if !iter.peek().is_none() {
+                write!(f, ",")?;
+            }
+        }
+
+        write!(f, "}},\"entropy_values\":{{")?;
+        let mut keys: Vec<String> = self.entropy_values.clone().into_keys().collect();
+        keys.sort_unstable();
+        let mut iter = keys.iter().peekable();
+        while let Some(key) = iter.next() {
+            write!(
+                f,
+                "\"{}\":{}",
+                escape(key),
+                self.entropy_values.get(key).unwrap()
+            )?;
+            if !iter.peek().is_none() {
+                write!(f, ",")?;
+            }
+        }
+
+        write!(f, "}}}}")?;
+        Ok(())
+    }
+}
+
+impl FromStr for ContextualEntropy {
+    type Err = Error;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let re = Regex::new(
+            r#"^\{"__meta__":(?<meta>\{.*\}),"context":(?<context>\d+),"counts":(?<counts>\{.*\}),"suffix_counts":(?<suffix_counts>\{.*\}),"entropy_values":(?<entropy_values>\{.*\})\}\s*$"#,
+        )?;
+
+        match re.captures(s) {
+            Some(caps) => {
+                let context: usize = caps["context"].parse()?;
+                if context == 0 {
+                    return Err(Error::EmptyContext);
+                }
+                let mut counts: HashMap<String, i64> = HashMap::new();
+                let mut suffix_counts: HashMap<String, HashMap<String, i64>> = HashMap::new();
+                let mut entropy_values: HashMap<String, f64> = HashMap::new();
+                let mut meta: HashMap<String, String> = HashMap::new();
+
+                let re = Regex::new(r#""(?<key>[^"]+)":"(?<value>[^"]+)""#)?;
+                for (_, [key, value]) in re.captures_iter(&caps["meta"]).map(|c| c.extract()) {
+                    meta.insert(unescape(&key)?, unescape(&value)?);
+                }
+
+                let re = Regex::new(r#""(?<word>[^"]+)":(?<count>\d+)"#)?;
+                for (_, [word, count]) in re.captures_iter(&caps["counts"]).map(|c| c.extract()) {
+                    counts.insert(unescape(&word)?, count.parse::<i64>()?);
+                }
+
+                let re = Regex::new(r#""(?<word>[^"]+)":\{(?<suffixes>[^\}]*)\}"#)?;
+                for (_, [word, suffixes]) in re
+                    .captures_iter(&caps["suffix_counts"])
+                    .map(|c| c.extract())
+                {
+                    if !counts.contains_key(&unescape(&word)?) {
+                        return Err(Error::UnrecognisedFormat);
+                    }
+
+                    let mut scounts: HashMap<String, i64> = HashMap::new();
+                    let re = Regex::new(r#""(?<suffix>[^"]*)":(?<count>\d+)"#)?;
+                    for (_, [suffix, count]) in re.captures_iter(&suffixes).map(|c| c.extract()) {
+                        scounts.insert(unescape(&suffix)?, count.parse::<i64>()?);
+                    }
+                    suffix_counts.insert(unescape(&word)?, scounts);
+                }
+
+                let re = Regex::new(r#""(?<word>[^"]+)":(?<entropy>[-\d\.]+)"#)?;
+                for (_, [word, entropy]) in re
+                    .captures_iter(&caps["entropy_values"])
+                    .map(|c| c.extract())
+                {
+                    entropy_values.insert(unescape(&word)?, entropy.parse::<f64>()?);
+                }
+
+                if counts.len() != suffix_counts.len()
+                    || !counts.keys().all(|k| suffix_counts.contains_key(k))
+                {
+                    return Err(Error::UnrecognisedFormat);
+                } else if (counts.len() == 0 && entropy_values.len() > 0)
+                    || (counts.len() > 0 && entropy_values.len() == 0)
+                {
+                    return Err(Error::UnrecognisedFormat);
+                }
+
+                Ok(ContextualEntropy {
+                    context,
+                    counts,
+                    suffix_counts,
+                    entropy_values,
+                    meta,
+                })
+            }
+            None => {
+                let re = Regex::new(r#"^\{"#)?;
+                if re.is_match(s) {
+                    let re = Regex::new(r#"^\{"__meta__":"#)?;
+                    if re.is_match(s) {
+                        let re = Regex::new(r#"^\{"__meta__":.+?,"context":"#)?;
+                        if re.is_match(s) {
+                            let re = Regex::new(r#"^\{"__meta__":.+?,"context":\d+,"counts":"#)?;
+                            if re.is_match(s) {
+                                let re = Regex::new(
+                                    r#"^\{"__meta__":.+?,"context":\d+,"counts":.+?,"suffix_counts":"#,
+                                )?;
+                                if re.is_match(s) {
+                                    let re = Regex::new(
+                                        r#"^\{"__meta__":.+?,"context":\d+,"counts":.+?,"suffix_counts":.+?,"entropy_values":"#,
+                                    )?;
+                                    if re.is_match(s) {
+                                        Err(Error::UnrecognisedFormat)
+                                    } else {
+                                        Err(Error::MissingKey("entropy_values".to_string()))
+                                    }
+                                } else {
+                                    Err(Error::MissingKey("suffix_counts".to_string()))
+                                }
+                            } else {
+                                Err(Error::MissingKey("counts".to_string()))
+                            }
+                        } else {
+                            Err(Error::MissingKey("context".to_string()))
+                        }
+                    } else {
+                        Err(Error::MissingKey("__meta__".to_string()))
+                    }
+                } else {
+                    Err(Error::UnrecognisedFormat)
+                }
+            }
+        }
+    }
 }
 
 impl PartialEq for ContextualEntropy {
     fn eq(&self, other: &Self) -> bool {
         self.context == other.context
+            && self.meta == other.meta
             && self.counts == other.counts
             && self.suffix_counts == other.suffix_counts
             && self.entropy_values == other.entropy_values

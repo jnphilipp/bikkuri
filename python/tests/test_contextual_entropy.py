@@ -24,6 +24,8 @@
 import unittest
 
 from bikkuri import ContextualEntropy
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import time
 
 
@@ -404,3 +406,73 @@ class ContextualEntropyTests(unittest.TestCase):
         self.assertEqual(entropy_texts[98878][6][1], 1.0)
         self.assertEqual(entropy_texts[12][17][1], 0.0)
         self.assertEqual(entropy_texts[3145][29][1], 0.0)
+
+    def test_ngramfrequencysurprisal_from_into_str(self) -> None:
+        """Test from_str and __str__."""
+        model = ContextualEntropy(1)
+        self.assertEqual(ContextualEntropy.from_str(str(model)), model)
+        model.fit(self.texts)
+        self.assertEqual(ContextualEntropy.from_str(str(model)), model)
+
+        model = ContextualEntropy(2)
+        self.assertEqual(ContextualEntropy.from_str(str(model)), model)
+        model.fit(self.texts)
+        self.assertEqual(ContextualEntropy.from_str(str(model)), model)
+
+        with self.assertRaisesRegex(ValueError, r"Unrecognised format."):
+            ContextualEntropy.from_str("[]")
+
+        with self.assertRaisesRegex(KeyError, r"__meta__"):
+            ContextualEntropy.from_str("{}")
+
+        with self.assertRaisesRegex(KeyError, r"context"):
+            ContextualEntropy.from_str('{"__meta__":{"version":"0.0.0"}}')
+
+        with self.assertRaisesRegex(KeyError, r"counts"):
+            ContextualEntropy.from_str('{"__meta__":{"version":"0.0.0"},"context":1}')
+
+        with self.assertRaisesRegex(KeyError, r"suffix_counts"):
+            ContextualEntropy.from_str(
+                '{"__meta__":{"version":"0.0.0"},"context":1,"counts":{}}'
+            )
+
+        with self.assertRaisesRegex(KeyError, r"entropy_values"):
+            ContextualEntropy.from_str(
+                '{"__meta__":{"version":"0.0.0"},"context":1,"counts":{},'
+                + '"suffix_counts":{}}'
+            )
+
+        self.assertEqual(
+            str(
+                ContextualEntropy.from_str(
+                    '{"__meta__":{"version":"0.0.0"},"context":1,"counts":{},'
+                    + '"suffix_counts":{},"entropy_values":{}}'
+                )
+            ),
+            '{"__meta__":{"version":"0.0.0"},"context":1,"counts":{},'
+            + '"suffix_counts":{},"entropy_values":{}}',
+        )
+
+    def test_ngramfrequencysurprisal_load_save(self) -> None:
+        """Test loading and saving."""
+        with TemporaryDirectory() as tmp_dir:
+            path = Path(tmp_dir) / "contextual_entropy.json"
+            model = ContextualEntropy(1)
+            model.save(path)
+            self.assertEqual(ContextualEntropy.load(path), model)
+            model.fit(self.texts)
+            model.save(path)
+            self.assertEqual(ContextualEntropy.load(path), model)
+
+        with TemporaryDirectory() as tmp_dir:
+            path = Path(tmp_dir) / "contextual_entropy.json"
+            model = ContextualEntropy(2)
+            model.save(path)
+            self.assertEqual(ContextualEntropy.load(path), model)
+            model.fit(self.texts)
+            model.save(path)
+            self.assertEqual(ContextualEntropy.load(path), model)
+
+
+if __name__ == "__main__":
+    unittest.main()
