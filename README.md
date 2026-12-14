@@ -6,6 +6,11 @@ Calculate the surprisal of words in texts.
 [![PyPI Version](https://img.shields.io/pypi/v/bikkuri.svg?logo=pypi&logoColor=white)](https://pypi.org/project/bikkuri/)
 [![crates.io Version](https://img.shields.io/crates/v/bikkuri.svg?logo=rust&logoColor=white)](https://crates.io/crates/bikkuri)
 
+## Features
+
+* n-gram frequency based surprisal
+* contextual entropy
+
 ## Usage
 
 ### Python
