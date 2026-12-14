@@ -57,7 +57,7 @@ class ContextualEntropyTests(unittest.TestCase):
     def test_context_one(self) -> None:
         """Test contextual entropy with context of one."""
         model = ContextualEntropy(1)
-        model.fit(self.texts)
+        model.train(self.texts)
         self.assertAlmostEqual(
             model.get_entropy_values()["lorem"], 1.8423709931771084, delta=1e-9
         )
@@ -116,7 +116,7 @@ class ContextualEntropyTests(unittest.TestCase):
     def test_context_two(self) -> None:
         """Test contextual entropy with context of two."""
         model = ContextualEntropy(2)
-        model.fit(self.texts)
+        model.train(self.texts)
         self.assertAlmostEqual(
             model.get_entropy_values()["_lorem"], 0.9709505944546686, delta=1e-9
         )
@@ -185,7 +185,7 @@ class ContextualEntropyTests(unittest.TestCase):
     def test_context_three(self) -> None:
         """Test contextual entropy with context of three."""
         model = ContextualEntropy(3)
-        model.fit(self.texts)
+        model.train(self.texts)
         self.assertEqual(model.get_entropy_values()["__amet"], 0.0)
         self.assertEqual(model.get_entropy_values()["__ipsum"], 0.0)
         self.assertEqual(model.get_entropy_values()["__doloret"], 0.0)
@@ -263,7 +263,7 @@ class ContextualEntropyTests(unittest.TestCase):
         # context = 1
         model = ContextualEntropy(1)
         start = time()
-        model.fit(self.eng_news_2025_100K)
+        model.train(self.eng_news_2025_100K)
         print(
             "contextual entropy (context=1) fit time for eng_news_2025_100K with: "
             + f"{time() - start}"
@@ -316,7 +316,7 @@ class ContextualEntropyTests(unittest.TestCase):
         # context = 2
         model = ContextualEntropy(2)
         start = time()
-        model.fit(self.eng_news_2025_100K)
+        model.train(self.eng_news_2025_100K)
         print(
             "contextual entropy (context=2) fit time for eng_news_2025_100K: "
             + f"{time() - start}"
@@ -371,7 +371,7 @@ class ContextualEntropyTests(unittest.TestCase):
         # context = 3
         model = ContextualEntropy(3)
         start = time()
-        model.fit(self.eng_news_2025_100K)
+        model.train(self.eng_news_2025_100K)
         print(
             "contextual entropy (context=3) fit time for eng_news_2025_100K: "
             + f"{time() - start}"
@@ -411,12 +411,12 @@ class ContextualEntropyTests(unittest.TestCase):
         """Test from_str and __str__."""
         model = ContextualEntropy(1)
         self.assertEqual(ContextualEntropy.from_str(str(model)), model)
-        model.fit(self.texts)
+        model.train(self.texts)
         self.assertEqual(ContextualEntropy.from_str(str(model)), model)
 
         model = ContextualEntropy(2)
         self.assertEqual(ContextualEntropy.from_str(str(model)), model)
-        model.fit(self.texts)
+        model.train(self.texts)
         self.assertEqual(ContextualEntropy.from_str(str(model)), model)
 
         with self.assertRaisesRegex(ValueError, r"Unrecognised format."):
@@ -460,7 +460,7 @@ class ContextualEntropyTests(unittest.TestCase):
             model = ContextualEntropy(1)
             model.save(path)
             self.assertEqual(ContextualEntropy.load(path), model)
-            model.fit(self.texts)
+            model.train(self.texts)
             model.save(path)
             self.assertEqual(ContextualEntropy.load(path), model)
 
@@ -469,7 +469,7 @@ class ContextualEntropyTests(unittest.TestCase):
             model = ContextualEntropy(2)
             model.save(path)
             self.assertEqual(ContextualEntropy.load(path), model)
-            model.fit(self.texts)
+            model.train(self.texts)
             model.save(path)
             self.assertEqual(ContextualEntropy.load(path), model)
 

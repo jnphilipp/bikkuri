@@ -475,7 +475,7 @@ class NGramFrquencySurprisalTests(unittest.TestCase):
     def test_unigram_frequency_surprisal(self) -> None:
         """Test unigram surprisal."""
         model = NGramFrequencySurprisal(1)
-        model.fit(self.texts)
+        model.train(self.texts)
         self.assertEqual(
             [
                 [
@@ -553,7 +553,7 @@ class NGramFrquencySurprisalTests(unittest.TestCase):
 
             model3 = NGramFrequencySurprisal(1)
             start = time()
-            model3.fit(self.eng_news_2025_100K)
+            model3.train(self.eng_news_2025_100K)
             print(f"unigram fit time for eng_news_2025_100K: {time() - start}")
             self.assertEqual(NGramFrequencySurprisal.from_str(str(model3)), model3)
             start = time()
@@ -563,7 +563,7 @@ class NGramFrquencySurprisalTests(unittest.TestCase):
     def test_bigram_frquency_surprisal(self) -> None:
         """Test bigram frequency surprisal."""
         model = NGramFrequencySurprisal(2)
-        model.fit(self.texts)
+        model.train(self.texts)
         self.assertEqual(
             [
                 [
@@ -641,7 +641,7 @@ class NGramFrquencySurprisalTests(unittest.TestCase):
 
             model3 = NGramFrequencySurprisal(2)
             start = time()
-            model3.fit(self.eng_news_2025_100K)
+            model3.train(self.eng_news_2025_100K)
             print(f"bigram fit time for eng_news_2025_100K: {time() - start}")
             self.assertEqual(NGramFrequencySurprisal.from_str(str(model3)), model3)
             start = time()
@@ -651,7 +651,7 @@ class NGramFrquencySurprisalTests(unittest.TestCase):
     def test_trigram_frquency_surprisal(self) -> None:
         """Test trigram frequency surprisal."""
         model = NGramFrequencySurprisal(3)
-        model.fit(self.texts)
+        model.train(self.texts)
         self.assertEqual(
             [
                 [
@@ -729,7 +729,7 @@ class NGramFrquencySurprisalTests(unittest.TestCase):
 
             model3 = NGramFrequencySurprisal(3)
             start = time()
-            model3.fit(self.eng_news_2025_100K)
+            model3.train(self.eng_news_2025_100K)
             print(f"trigram fit time for eng_news_2025_100K: {time() - start}")
             self.assertEqual(NGramFrequencySurprisal.from_str(str(model3)), model3)
             start = time()
@@ -740,17 +740,17 @@ class NGramFrquencySurprisalTests(unittest.TestCase):
         """Test from_str and __str__."""
         model = NGramFrequencySurprisal(1)
         self.assertEqual(NGramFrequencySurprisal.from_str(str(model)), model)
-        model.fit(self.texts)
+        model.train(self.texts)
         self.assertEqual(NGramFrequencySurprisal.from_str(str(model)), model)
 
         model = NGramFrequencySurprisal(2)
         self.assertEqual(NGramFrequencySurprisal.from_str(str(model)), model)
-        model.fit(self.texts)
+        model.train(self.texts)
         self.assertEqual(NGramFrequencySurprisal.from_str(str(model)), model)
 
         model = NGramFrequencySurprisal(3)
         self.assertEqual(NGramFrequencySurprisal.from_str(str(model)), model)
-        model.fit(self.texts)
+        model.train(self.texts)
         self.assertEqual(NGramFrequencySurprisal.from_str(str(model)), model)
 
         with self.assertRaisesRegex(ValueError, r"Unrecognised format."):
