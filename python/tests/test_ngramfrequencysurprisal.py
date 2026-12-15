@@ -857,6 +857,138 @@ class NGramFrquencySurprisalTests(unittest.TestCase):
                     Path(tmp_dir) / "ngramsurprisal.json"
                 )
 
+            model = NGramFrequencySurprisal(1)
+            model.save(Path(tmp_dir) / "ngram.json")
+            self.assertEqual(
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngram.json"), model
+            )
+            model.train(self.texts)
+            model.save(Path(tmp_dir) / "ngram.json")
+            self.assertEqual(
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngram.json"), model
+            )
+
+            model = NGramFrequencySurprisal(2)
+            model.save(Path(tmp_dir) / "ngram.json")
+            self.assertEqual(
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngram.json"), model
+            )
+            model.train(self.texts)
+            model.save(Path(tmp_dir) / "ngram.json")
+            self.assertEqual(
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngram.json"), model
+            )
+
+            model = NGramFrequencySurprisal(3)
+            model.save(Path(tmp_dir) / "ngram.json")
+            self.assertEqual(
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngram.json"), model
+            )
+            model.train(self.texts)
+            model.save(Path(tmp_dir) / "ngram.json")
+            self.assertEqual(
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngram.json"), model
+            )
+
+            with open(
+                Path(tmp_dir) / "ngramsurprisal.json.gz", "w", encoding="utf8"
+            ) as f:
+                f.write("[]\n")
+
+            with self.assertRaisesRegex(ValueError, r"Unrecognised format."):
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngramsurprisal.json.gz")
+
+            with open(
+                Path(tmp_dir) / "ngramsurprisal.json.gz", "w", encoding="utf8"
+            ) as f:
+                f.write("{}\n")
+
+            with self.assertRaisesRegex(KeyError, r"__meta__"):
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngramsurprisal.json.gz")
+
+            with open(
+                Path(tmp_dir) / "ngramsurprisal.json.gz", "w", encoding="utf8"
+            ) as f:
+                f.write('{"__meta__":{"version":"0.0.0"}}\n')
+
+            with self.assertRaisesRegex(KeyError, r"n"):
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngramsurprisal.json.gz")
+
+            with open(
+                Path(tmp_dir) / "ngramsurprisal.json.gz", "w", encoding="utf8"
+            ) as f:
+                f.write('{"__meta__":{"version":"0.0.0"},"n":2}\n')
+
+            with self.assertRaisesRegex(KeyError, r"counts"):
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngramsurprisal.json.gz")
+
+            with open(
+                Path(tmp_dir) / "ngramsurprisal.json.gz", "w", encoding="utf8"
+            ) as f:
+                f.write('{"__meta__":{"version":"0.0.0"},"n":2,"counts":{}}\n')
+
+            with self.assertRaisesRegex(KeyError, r"suffix_counts"):
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngramsurprisal.json.gz")
+
+            with open(
+                Path(tmp_dir) / "ngramsurprisal.json.gz", "w", encoding="utf8"
+            ) as f:
+                f.write(
+                    '{"__meta__":{"version":"0.0.0"},"n":2,"counts":{},"suffix_counts"'
+                    + ":{}}\n"
+                )
+
+            ngramsurprisal = NGramFrequencySurprisal.load(
+                Path(tmp_dir) / "ngramsurprisal.json.gz"
+            )
+            self.assertEqual(ngramsurprisal, NGramFrequencySurprisal(2))
+
+            with open(
+                Path(tmp_dir) / "ngramsurprisal.json.gz", "w", encoding="utf8"
+            ) as f:
+                f.write(
+                    '{"__meta__":{"version":"0.0.0"},"n":1,"counts":{"foo":1,"bar":2},'
+                    + '"suffix_counts":{"bar":{"foo":2}}}\n'
+                )
+
+            with self.assertRaisesRegex(ValueError, r"Unrecognised format."):
+                ngramsurprisal = NGramFrequencySurprisal.load(
+                    Path(tmp_dir) / "ngramsurprisal.json.gz"
+                )
+
+            model = NGramFrequencySurprisal(1)
+            model.save(Path(tmp_dir) / "ngram.json.gz")
+            self.assertEqual(
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngram.json.gz"), model
+            )
+            model.train(self.texts)
+            model.save(Path(tmp_dir) / "ngram.json.gz")
+            self.assertEqual(
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngram.json.gz"), model
+            )
+
+            model = NGramFrequencySurprisal(2)
+            model.save(Path(tmp_dir) / "ngram.json.gz")
+            self.assertEqual(
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngram.json.gz"), model
+            )
+            model.train(self.texts)
+            model.save(Path(tmp_dir) / "ngram.json.gz")
+            self.assertEqual(
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngram.json.gz"), model
+            )
+
+            model = NGramFrequencySurprisal(3)
+            model.save(Path(tmp_dir) / "ngram.json.gz")
+            self.assertEqual(
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngram.json.gz"), model
+            )
+            model.train(self.texts)
+            model.save(Path(tmp_dir) / "ngram.json.gz")
+            self.assertEqual(
+                NGramFrequencySurprisal.load(Path(tmp_dir) / "ngram.json.gz"), model
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

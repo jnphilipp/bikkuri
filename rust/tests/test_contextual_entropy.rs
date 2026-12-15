@@ -926,22 +926,37 @@ fn test_from_into_str() -> Result<(), Box<dyn error::Error>> {
 
 #[test]
 fn test_save_and_load() -> Result<(), Box<dyn error::Error>> {
+    let texts = texts();
     let tmp_dir = TempDir::new("ngram_test")?;
     let path = tmp_dir.path().join("context_entropy.json");
 
-    let mut f = File::create(&path)?;
-    f.write_all(b"[]")?;
+    write!(File::create(&path)?, "[]")?;
     let r = ContextualEntropy::load(&path);
     assert!(r.is_err());
     assert!(matches!(r, Err(Error::UnrecognisedFormat)));
 
-    let mut f = File::create(&path)?;
-    f.write_all(b"{}")?;
+    write!(File::create(&path)?, "{{}}")?;
     let r = ContextualEntropy::load(&path);
     assert!(r.is_err());
     assert!(matches!(r, Err(Error::MissingKey(_))));
 
-    let texts = texts();
+    let mut model = ContextualEntropy::new(2)?;
+    model.train(&texts)?;
+    model.save(&path)?;
+    assert_eq!(ContextualEntropy::load(&path)?, model);
+
+    let path = tmp_dir.path().join("context_entropy.json.gz");
+
+    write!(File::create(&path)?, "[]")?;
+    let r = ContextualEntropy::load(&path);
+    assert!(r.is_err());
+    assert!(matches!(r, Err(Error::UnrecognisedFormat)));
+
+    write!(File::create(&path)?, "{{}}")?;
+    let r = ContextualEntropy::load(&path);
+    assert!(r.is_err());
+    assert!(matches!(r, Err(Error::MissingKey(_))));
+
     let mut model = ContextualEntropy::new(2)?;
     model.train(&texts)?;
     model.save(&path)?;

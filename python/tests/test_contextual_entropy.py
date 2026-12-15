@@ -464,8 +464,22 @@ class ContextualEntropyTests(unittest.TestCase):
             model.save(path)
             self.assertEqual(ContextualEntropy.load(path), model)
 
+            model = ContextualEntropy(2)
+            model.save(path)
+            self.assertEqual(ContextualEntropy.load(path), model)
+            model.train(self.texts)
+            model.save(path)
+            self.assertEqual(ContextualEntropy.load(path), model)
+
         with TemporaryDirectory() as tmp_dir:
-            path = Path(tmp_dir) / "contextual_entropy.json"
+            path = Path(tmp_dir) / "contextual_entropy.json.gz"
+            model = ContextualEntropy(1)
+            model.save(path)
+            self.assertEqual(ContextualEntropy.load(path), model)
+            model.train(self.texts)
+            model.save(path)
+            self.assertEqual(ContextualEntropy.load(path), model)
+
             model = ContextualEntropy(2)
             model.save(path)
             self.assertEqual(ContextualEntropy.load(path), model)

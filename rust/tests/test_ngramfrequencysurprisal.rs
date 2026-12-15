@@ -763,21 +763,19 @@ fn test_trigram_frequency_surprisal() -> Result<(), Box<dyn error::Error>> {
 
 #[test]
 fn test_from_into_str() -> Result<(), Box<dyn error::Error>> {
+    let texts = get_texts();
     let mut model = NGramFrequencySurprisal::new(1)?;
     assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
-    let texts = get_texts();
     model.train(&texts)?;
     assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
 
     let mut model = NGramFrequencySurprisal::new(2)?;
     assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
-    let texts = get_texts();
     model.train(&texts)?;
     assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
 
     let mut model = NGramFrequencySurprisal::new(3)?;
     assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
-    let texts = get_texts();
     model.train(&texts)?;
     assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
 
@@ -838,55 +836,161 @@ fn test_from_into_str() -> Result<(), Box<dyn error::Error>> {
 }
 
 #[test]
-fn test_save_and_load() -> Result<(), Box<dyn error::Error>> {
+fn tpuest_save_and_load() -> Result<(), Box<dyn error::Error>> {
+    let texts = get_texts();
     let tmp_dir = TempDir::new("ngram_test")?;
     let path = tmp_dir.path().join("ngram_surprisal.json");
 
-    let mut f = File::create(&path)?;
-    f.write_all(b"[]")?;
+    write!(File::create(&path)?, "[]")?;
     let r = NGramFrequencySurprisal::load(&path);
     assert!(r.is_err());
     assert!(matches!(r, Err(Error::UnrecognisedFormat)));
 
-    let mut f = File::create(&path)?;
-    f.write_all(b"{}")?;
+    write!(File::create(&path)?, "{{}}")?;
     let r = NGramFrequencySurprisal::load(&path);
     assert!(r.is_err());
     assert!(matches!(r, Err(Error::MissingKey(_))));
 
-    let mut f = File::create(&path)?;
-    f.write_all(b"{\"n\":2}")?;
+    write!(
+        File::create(&path)?,
+        "{{\"__meta__\":{{\"version\":\"0.0.0\"}}}}"
+    )?;
     let r = NGramFrequencySurprisal::load(&path);
     assert!(r.is_err());
     assert!(matches!(r, Err(Error::MissingKey(_))));
 
-    let mut f = File::create(&path)?;
-    f.write_all(b"{\"n\":2,\"counts\":{}}")?;
+    write!(
+        File::create(&path)?,
+        "{{\"__meta__\":{{\"version\":\"0.0.0\"}},\"n\":2}}"
+    )?;
     let r = NGramFrequencySurprisal::load(&path);
     assert!(r.is_err());
     assert!(matches!(r, Err(Error::MissingKey(_))));
 
-    let mut f = File::create(&path)?;
-    f.write_all(
-        b"{\"__meta__\":{\"version\":\"0.0.0\"},\"n\":2,\"counts\":{},\"suffix_counts\":{}}",
+    write!(
+        File::create(&path)?,
+        "{{\"__meta__\":{{\"version\":\"0.0.0\"}},\"n\":2,\"counts\":{{}}}}"
+    )?;
+    let r = NGramFrequencySurprisal::load(&path);
+    assert!(r.is_err());
+    assert!(matches!(r, Err(Error::MissingKey(_))));
+
+    write!(
+        File::create(&path)?,
+        "{{\"__meta__\":{{\"version\":\"0.0.0\"}},\"n\":2,\"counts\":{{}},\"suffix_counts\":{{}}}}"
     )?;
     let r = NGramFrequencySurprisal::load(&path);
     assert!(r.is_ok());
     assert_eq!(NGramFrequencySurprisal::new(2)?, r.unwrap());
 
-    let mut f = File::create(&path)?;
-    f.write_all(
-        b"{\"__meta__\":{\"version\":\"0.0.0\"},\"n\":1,\"counts\":{\"foo\":1,\"bar\":2},\"suffix_counts\":{\"bar\":{\"foo\":2}}}",
+    write!(
+        File::create(&path)?,
+        "{{\"__meta__\":{{\"version\":\"0.0.0\"}},\"n\":1,\"counts\":{{\"foo\":1,\"bar\":2}},\"suffix_counts\":{{\"bar\":{{\"foo\":2}}}}}}",
     )?;
     let r = NGramFrequencySurprisal::load(&path);
     assert!(r.is_err());
     assert!(matches!(r, Err(Error::UnrecognisedFormat)));
 
-    let mut f = File::create(&path)?;
-    f.write_all(
-        b"{\"__meta__\":{\"version\":\"0.0.0\"},\"n\":2,\"counts\":{\"foo\":1,\"bar\":2},\"suffix_counts\":{\"bar\":{\"foo\":2},\"foo\":{\"_\":1}}}"
+    write!(
+        File::create(&path)?,
+        "{{\"__meta__\":{{\"version\":\"0.0.0\"}},\"n\":2,\"counts\":{{\"foo\":1,\"bar\":2}},\"suffix_counts\":{{\"bar\":{{\"foo\":2}},\"foo\":{{\"_\":1}}}}}}"
     )?;
     let r = NGramFrequencySurprisal::load(&path);
     assert!(r.is_ok());
+
+    let mut model = NGramFrequencySurprisal::new(1)?;
+    assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
+    model.train(&texts)?;
+    model.save(&path)?;
+    assert_eq!(NGramFrequencySurprisal::load(&path)?, model);
+
+    let mut model = NGramFrequencySurprisal::new(2)?;
+    assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
+    model.train(&texts)?;
+    model.save(&path)?;
+    assert_eq!(NGramFrequencySurprisal::load(&path)?, model);
+
+    let mut model = NGramFrequencySurprisal::new(3)?;
+    assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
+    model.train(&texts)?;
+    model.save(&path)?;
+    assert_eq!(NGramFrequencySurprisal::load(&path)?, model);
+
+    let path = tmp_dir.path().join("ngram_surprisal.json.gz");
+    write!(File::create(&path)?, "[]")?;
+    let r = NGramFrequencySurprisal::load(&path);
+    assert!(r.is_err());
+    assert!(matches!(r, Err(Error::UnrecognisedFormat)));
+
+    write!(File::create(&path)?, "{{}}")?;
+    let r = NGramFrequencySurprisal::load(&path);
+    assert!(r.is_err());
+    assert!(matches!(r, Err(Error::MissingKey(_))));
+
+    write!(
+        File::create(&path)?,
+        "{{\"__meta__\":{{\"version\":\"0.0.0\"}}}}"
+    )?;
+    let r = NGramFrequencySurprisal::load(&path);
+    assert!(r.is_err());
+    assert!(matches!(r, Err(Error::MissingKey(_))));
+
+    write!(
+        File::create(&path)?,
+        "{{\"__meta__\":{{\"version\":\"0.0.0\"}},\"n\":2}}"
+    )?;
+    let r = NGramFrequencySurprisal::load(&path);
+    assert!(r.is_err());
+    assert!(matches!(r, Err(Error::MissingKey(_))));
+
+    write!(
+        File::create(&path)?,
+        "{{\"__meta__\":{{\"version\":\"0.0.0\"}},\"n\":2,\"counts\":{{}}}}"
+    )?;
+    let r = NGramFrequencySurprisal::load(&path);
+    assert!(r.is_err());
+    assert!(matches!(r, Err(Error::MissingKey(_))));
+
+    write!(
+        File::create(&path)?,
+        "{{\"__meta__\":{{\"version\":\"0.0.0\"}},\"n\":2,\"counts\":{{}},\"suffix_counts\":{{}}}}"
+    )?;
+    let r = NGramFrequencySurprisal::load(&path);
+    assert!(r.is_ok());
+    assert_eq!(NGramFrequencySurprisal::new(2)?, r.unwrap());
+
+    write!(
+        File::create(&path)?,
+        "{{\"__meta__\":{{\"version\":\"0.0.0\"}},\"n\":1,\"counts\":{{\"foo\":1,\"bar\":2}},\"suffix_counts\":{{\"bar\":{{\"foo\":2}}}}}}",
+    )?;
+    let r = NGramFrequencySurprisal::load(&path);
+    assert!(r.is_err());
+    assert!(matches!(r, Err(Error::UnrecognisedFormat)));
+
+    write!(
+        File::create(&path)?,
+        "{{\"__meta__\":{{\"version\":\"0.0.0\"}},\"n\":2,\"counts\":{{\"foo\":1,\"bar\":2}},\"suffix_counts\":{{\"bar\":{{\"foo\":2}},\"foo\":{{\"_\":1}}}}}}"
+    )?;
+    let r = NGramFrequencySurprisal::load(&path);
+    assert!(r.is_ok());
+
+    let mut model = NGramFrequencySurprisal::new(1)?;
+    assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
+    model.train(&texts)?;
+    model.save(&path)?;
+    assert_eq!(NGramFrequencySurprisal::load(&path)?, model);
+
+    let mut model = NGramFrequencySurprisal::new(2)?;
+    assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
+    model.train(&texts)?;
+    model.save(&path)?;
+    assert_eq!(NGramFrequencySurprisal::load(&path)?, model);
+
+    let mut model = NGramFrequencySurprisal::new(3)?;
+    assert_eq!(model.to_string().parse::<NGramFrequencySurprisal>()?, model);
+    model.train(&texts)?;
+    model.save(&path)?;
+    assert_eq!(NGramFrequencySurprisal::load(&path)?, model);
+
     Ok(())
 }

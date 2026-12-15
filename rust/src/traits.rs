@@ -20,10 +20,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::errors::Error;
+use flate2::Compression;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
 use std::fmt;
 use std::fs::File;
-use std::io;
-use std::io::prelude::*;
+use std::io::{self, Read, Write};
 use std::path::Path;
 use std::str::FromStr;
 
@@ -33,7 +35,17 @@ pub trait Load: Sized + FromStr {
     where
         Error: From<Self::Err>,
     {
-        let contents = std::fs::read_to_string(path)?;
+        let raw = std::fs::read(path)?;
+        let contents = {
+            let mut gz = GzDecoder::new(&raw[..]);
+            if gz.header().is_some() {
+                let mut s = String::new();
+                gz.read_to_string(&mut s)?;
+                s
+            } else {
+                String::from_utf8(raw).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
+            }
+        };
         Ok(contents.parse::<Self>()?)
     }
 }
@@ -42,7 +54,19 @@ pub trait Load: Sized + FromStr {
 pub trait Save: fmt::Display {
     /// Save to a file.
     fn save(&self, path: &Path) -> io::Result<()> {
-        write!(File::create(path)?, "{}", self)
+        let mut file = File::create(path)?;
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("gz"))
+        {
+            let mut encoder = GzEncoder::new(file, Compression::default());
+            write!(encoder, "{}", self)?;
+            encoder.finish()?;
+        } else {
+            write!(file, "{}", self)?;
+        }
+
+        Ok(())
     }
 }
 

@@ -22,6 +22,7 @@ crate-type = ["lib"]
 [dependencies]
 regex = "1.12.4"
 time = { version = "0.3.55", features = ["formatting"] }
+flate2 = { version = "1.1.11", features = ["zlib-rs", "runtime_detection"], default-features = false }
 
 [dev-dependencies]
 approx = "0.5.1"
