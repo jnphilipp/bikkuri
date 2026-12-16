@@ -444,11 +444,8 @@ impl FromStr for ContextualEntropy {
                 if context == 0 {
                     return Err(Error::EmptyContext);
                 }
-                let mut counts: HashMap<String, i64> = HashMap::new();
-                let mut suffix_counts: HashMap<String, HashMap<String, i64>> = HashMap::new();
-                let mut entropy_values: HashMap<String, f64> = HashMap::new();
-                let mut meta: HashMap<String, String> = HashMap::new();
 
+                let mut meta: HashMap<String, String> = HashMap::new();
                 let re = Regex::new(
                     r#""(?<key>(?:\\\\\"|[^"])*?)":"(?<value>(?:\\\\\"|[^"])*?)"(,|\})"#,
                 )?;
@@ -456,38 +453,141 @@ impl FromStr for ContextualEntropy {
                     meta.insert(unescape(&key)?, unescape(&value)?);
                 }
 
-                let re = Regex::new(r#""(?<word>(?:\\\\\"|[^"])*?)":(?<count>\d+)(,|\})"#)?;
-                for (_, [word, count, _]) in re.captures_iter(&caps["counts"]).map(|c| c.extract())
-                {
-                    counts.insert(unescape(&word)?, count.parse::<i64>()?);
-                }
+                let num_workers = thread::available_parallelism()
+                    .map(|n| n.get())
+                    .unwrap_or(2)
+                    .saturating_sub(1)
+                    .max(1);
 
+                let re = Regex::new(r#""(?<word>(?:\\\\\"|[^"])*?)":(?<count>\d+)(,|\})"#)?;
+                let matches: Vec<_> = re
+                    .captures_iter(&caps["counts"])
+                    .map(|c| c.extract())
+                    .collect();
+                let chunk_size = matches.len().div_ceil(num_workers * 4).max(16);
+                let chunks: Vec<&_> = matches.chunks(chunk_size).collect();
+                let next_chunk = AtomicUsize::new(0);
+                let counts: HashMap<String, i64> =
+                    thread::scope(|scope| -> Result<HashMap<String, i64>, Error> {
+                        let handles: Vec<_> = (0..num_workers)
+                            .map(|_| {
+                                let chunks_ref = &chunks;
+                                let next = &next_chunk;
+                                scope.spawn(move || -> Result<HashMap<String, i64>, Error> {
+                                    let mut counts: HashMap<String, i64> = HashMap::new();
+                                    loop {
+                                        let chunk_index = next.fetch_add(1, Ordering::Relaxed);
+                                        let Some(chunk) = chunks_ref.get(chunk_index) else {
+                                            break;
+                                        };
+                                        for (_, [word, count, _]) in *chunk {
+                                            *counts.entry(unescape(&word)?).or_insert(0) +=
+                                                count.parse::<i64>()?;
+                                        }
+                                    }
+                                    Ok(counts)
+                                })
+                            })
+                            .collect();
+                        let mut counts: HashMap<String, i64> = HashMap::new();
+                        for handle in handles {
+                            let chunk_counts =
+                                handle.join().map_err(|_| Error::WorkerPanicked)??;
+                            counts.extend(chunk_counts);
+                        }
+                        Ok(counts)
+                    })?;
+
+                let counts_ref = &counts;
                 let re =
                     Regex::new(r#""(?<word>(?:\\\\\"|[^"])*?)":\{(?<suffixes>[^\}]*)\}(,|\})"#)?;
-                for (_, [word, suffixes, _]) in re
+                let matches: Vec<_> = re
                     .captures_iter(&caps["suffix_counts"])
                     .map(|c| c.extract())
-                {
-                    if !counts.contains_key(&unescape(&word)?) {
-                        return Err(Error::MissingKey(unescape(&word)?));
-                    }
+                    .collect();
+                let chunk_size = matches.len().div_ceil(num_workers * 4).max(16);
+                let chunks: Vec<&_> = matches.chunks(chunk_size).collect();
+                let next_chunk = AtomicUsize::new(0);
+                let re = &Regex::new(r#""(?<suffix>(?:\\\\\"|[^"])*?)":(?<count>\d+)(,|$)"#)?;
+                let suffix_counts: HashMap<String, HashMap<String, i64>> = thread::scope(
+                    |scope| -> Result<HashMap<String, HashMap<String, i64>>, Error> {
+                        let handles: Vec<_> = (0..num_workers)
+                        .map(|_| {
+                            let chunks_ref = &chunks;
+                            let next = &next_chunk;
+                            scope.spawn(move || -> Result<HashMap<String, HashMap<String, i64>>, Error> {
+                                let mut suffix_counts: HashMap<String, HashMap<String, i64>> = HashMap::new();
+                                loop {
+                                    let chunk_index = next.fetch_add(1, Ordering::Relaxed);
+                                    let Some(chunk) = chunks_ref.get(chunk_index) else { break };
+                                    for (_, [word, suffixes, _]) in *chunk {
+                                        let word = unescape(word)?;
+                                        if !counts_ref.contains_key(&word) {
+                                            return Err(Error::MissingKey(word));
+                                        }
 
-                    let mut scounts: HashMap<String, i64> = HashMap::new();
-                    let re = Regex::new(r#""(?<suffix>(?:\\\\\"|[^"])*?)":(?<count>\d+)(,|$)"#)?;
-                    for (_, [suffix, count, _]) in re.captures_iter(&suffixes).map(|c| c.extract())
-                    {
-                        scounts.insert(unescape(&suffix)?, count.parse::<i64>()?);
-                    }
-                    suffix_counts.insert(unescape(&word)?, scounts);
-                }
+                                        let mut scounts: HashMap<String, i64> = HashMap::new();
+                                        for (_, [suffix, count, _]) in re.captures_iter(&suffixes).map(|c| c.extract())
+                                        {
+                                            scounts.insert(unescape(&suffix)?, count.parse::<i64>()?);
+                                        }
+                                        suffix_counts.insert(word, scounts);
+                                    }
+                                }
+                                Ok(suffix_counts)
+                            })
+                        })
+                        .collect();
+                        let mut suffix_counts: HashMap<String, HashMap<String, i64>> =
+                            HashMap::new();
+                        for handle in handles {
+                            let chunk_suffix_counts =
+                                handle.join().map_err(|_| Error::WorkerPanicked)??;
+                            suffix_counts.extend(chunk_suffix_counts);
+                        }
+                        Ok(suffix_counts)
+                    },
+                )?;
 
                 let re = Regex::new(r#""(?<word>(?:\\\\\"|[^"])*?)":(?<entropy>[-\d\.]+)(,|\})"#)?;
-                for (_, [word, entropy, _]) in re
+                let matches: Vec<_> = re
                     .captures_iter(&caps["entropy_values"])
                     .map(|c| c.extract())
-                {
-                    entropy_values.insert(unescape(&word)?, entropy.parse::<f64>()?);
-                }
+                    .collect();
+                let chunk_size = matches.len().div_ceil(num_workers * 4).max(16);
+                let chunks: Vec<&_> = matches.chunks(chunk_size).collect();
+                let next_chunk = AtomicUsize::new(0);
+                let entropy_values: HashMap<String, f64> =
+                    thread::scope(|scope| -> Result<HashMap<String, f64>, Error> {
+                        let handles: Vec<_> = (0..num_workers)
+                            .map(|_| {
+                                let chunks_ref = &chunks;
+                                let next = &next_chunk;
+                                scope.spawn(move || -> Result<HashMap<String, f64>, Error> {
+                                    let mut entropy_values: HashMap<String, f64> = HashMap::new();
+                                    loop {
+                                        let chunk_index = next.fetch_add(1, Ordering::Relaxed);
+                                        let Some(chunk) = chunks_ref.get(chunk_index) else {
+                                            break;
+                                        };
+                                        for (_, [word, entropy, _]) in *chunk {
+                                            *entropy_values
+                                                .entry(unescape(&word)?)
+                                                .or_insert(0.) += entropy.parse::<f64>()?;
+                                        }
+                                    }
+                                    Ok(entropy_values)
+                                })
+                            })
+                            .collect();
+                        let mut entropy_values: HashMap<String, f64> = HashMap::new();
+                        for handle in handles {
+                            let chunk_entropy_values =
+                                handle.join().map_err(|_| Error::WorkerPanicked)??;
+                            entropy_values.extend(chunk_entropy_values);
+                        }
+                        Ok(entropy_values)
+                    })?;
 
                 if counts.len() != suffix_counts.len()
                     || !counts.keys().all(|k| suffix_counts.contains_key(k))
