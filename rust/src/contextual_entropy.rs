@@ -27,6 +27,7 @@ use regex::Regex;
 use std::collections::HashMap;
 use std::fmt;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SendError};
 use std::thread;
 use time::{UtcDateTime, format_description::well_known::Rfc3339};
@@ -98,20 +99,25 @@ impl ContextualEntropy {
         let num_workers = thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(2)
-            - 1;
-        let chunk_size = (texts.len() / num_workers).max(10);
+            .saturating_sub(1)
+            .max(1);
+        let chunk_size = texts.len().div_ceil(num_workers * 4).max(16);
+        let chunks: Vec<&_> = texts.chunks(chunk_size).collect();
+        let next_chunk = AtomicUsize::new(0);
         thread::scope(|scope| -> Result<Vec<Vec<(String, Option<f64>)>>, Error> {
             let (sender, receiver) = mpsc::channel::<(usize, Vec<Vec<(String, Option<f64>)>>)>();
-
-            let handles: Vec<_> = texts
-                .chunks(chunk_size)
-                .enumerate()
-                .map(|(chunk_index, chunk)| {
+            let handles: Vec<_> = (0..num_workers)
+                .map(|_| {
+                    let chunks_ref = &chunks;
+                    let next = &next_chunk;
                     let sender = sender.clone();
                     scope.spawn(
                         move || -> Result<(), SendError<(usize, Vec<Vec<(String, Option<f64>)>>)>> {
+                        loop {
+                            let chunk_index = next.fetch_add(1, Ordering::Relaxed);
+                            let Some(chunk) = chunks_ref.get(chunk_index) else { break };
                             let mut entropy_texts: Vec<Vec<(String, Option<f64>)>> = vec![];
-                            for text in chunk {
+                            for text in *chunk {
                                 let mut entropy_text: Vec<(String, Option<f64>)> = vec![];
                                 let mut padded: Vec<&str> = Vec::new();
                                 padded.extend(std::iter::repeat("").take(context - 1));
@@ -121,7 +127,6 @@ impl ContextualEntropy {
                                     if word.is_empty() {
                                         continue;
                                     }
-
                                     entropy_text.push(
                                         (
                                             word.to_string(),
@@ -134,9 +139,9 @@ impl ContextualEntropy {
                                 entropy_texts.push(entropy_text);
                             }
                             sender.send((chunk_index, entropy_texts))?;
-                            Ok(())
-                        },
-                    )
+                        }
+                        Ok(())
+                    })
                 })
                 .collect();
 
@@ -189,39 +194,45 @@ impl Train for ContextualEntropy {
         let num_workers = thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(2)
+            .saturating_sub(1)
             .max(1);
-        let chunk_size = (texts.len() / num_workers).max(10);
-
+        let chunk_size = texts.len().div_ceil(num_workers * 4).max(16);
+        let chunks: Vec<&_> = texts.chunks(chunk_size).collect();
+        let next_chunk = AtomicUsize::new(0);
         thread::scope(|scope| -> Result<(), Error> {
             let (sender, receiver) =
                 mpsc::channel::<(HashMap<String, i64>, HashMap<String, HashMap<String, i64>>)>();
-
-            let handles: Vec<_> = texts
-                .chunks(chunk_size)
-                .map(|chunk| {
+            let handles: Vec<_> = (0..num_workers)
+                .map(|_| {
+                    let chunks_ref = &chunks;
+                    let next = &next_chunk;
                     let sender = sender.clone();
                     scope.spawn(move || -> Result<(), SendError<(HashMap<String, i64>, HashMap<String, HashMap<String, i64>>)>> {
                         let mut counts: HashMap<String, i64> = HashMap::new();
                         let mut suffix_counts: HashMap<String, HashMap<String, i64>> = HashMap::new();
-                        for text in chunk {
-                            let mut padded: Vec<&str> = Vec::new();
-                            padded.extend(std::iter::repeat("").take(context - 1));
-                            padded.extend((*text).into_iter().map(|w| w.as_ref()));
-                            padded.push("");
-                            for (i, word) in padded.iter().enumerate() {
-                                if word.is_empty() {
-                                    continue;
-                                }
-                                *counts
-                                    .entry(padded[i - (context - 1)..=i].join("_"))
-                                    .or_insert(0) += 1;
+                        loop {
+                            let idx = next.fetch_add(1, Ordering::Relaxed);
+                            let Some(chunk) = chunks_ref.get(idx) else { break };
+                            for text in *chunk {
+                                let mut padded: Vec<&str> = Vec::new();
+                                padded.extend(std::iter::repeat("").take(context - 1));
+                                padded.extend((*text).into_iter().map(|w| w.as_ref()));
+                                padded.push("");
+                                for (i, word) in padded.iter().enumerate() {
+                                    if word.is_empty() {
+                                        continue;
+                                    }
+                                    *counts
+                                        .entry(padded[i - (context - 1)..=i].join("_"))
+                                        .or_insert(0) += 1;
 
-                                let suffix = padded.get(i + 1).copied().unwrap_or("");
-                                *suffix_counts
-                                    .entry(padded[i - (context - 1)..=i].join("_"))
-                                    .or_default()
-                                    .entry(suffix.to_string())
-                                    .or_insert(0) += 1;
+                                    let suffix = padded.get(i + 1).copied().unwrap_or("");
+                                    *suffix_counts
+                                        .entry(padded[i - (context - 1)..=i].join("_"))
+                                        .or_default()
+                                        .entry(suffix.to_string())
+                                        .or_insert(0) += 1;
+                                }
                             }
                         }
                         sender.send((counts, suffix_counts))?;
@@ -259,42 +270,49 @@ impl Train for ContextualEntropy {
             Ok(())
         })?;
 
+        let chunk_size = texts.len().div_ceil(num_workers * 4).max(16);
         let items: Vec<(String, i64)> = self
             .counts
             .iter()
             .map(|(word, count)| (word.clone(), *count))
             .collect();
+        let chunks: Vec<&[(String, i64)]> = items.chunks(chunk_size).collect();
+        let next_chunk = AtomicUsize::new(0);
         let suffix_counts = &self.suffix_counts;
-        let mut entropy_values: HashMap<String, f64> = HashMap::new();
         self.entropy_values = thread::scope(|scope| -> Result<HashMap<String, f64>, Error> {
             let (sender, receiver) = mpsc::channel::<HashMap<String, f64>>();
-
-            let handles: Vec<_> = items
-                .chunks(chunk_size)
-                .map(|chunk| {
+            let handles: Vec<_> = (0..num_workers)
+                .map(|_| {
+                    let chunks_ref = &chunks;
+                    let next = &next_chunk;
                     let sender = sender.clone();
                     scope.spawn(move || -> Result<(), SendError<HashMap<String, f64>>> {
-                        let mut entropy_values: HashMap<String, f64> = HashMap::new();
-
-                        for (word, word_count) in chunk {
-                            entropy_values.insert(
-                                word.clone(),
-                                suffix_counts
-                                    .get(word)
-                                    .map(|prefixes| {
-                                        prefixes
-                                            .iter()
-                                            .map(|(_prefix, &count)| {
-                                                let p: f64 = (count as f64) / (*word_count as f64);
-                                                if p > 0.0 { -(p * p.log2()) } else { 0.0 }
-                                            })
-                                            .sum()
-                                    })
-                                    .unwrap_or(0.0),
-                            );
+                        loop {
+                            let chunk_index = next.fetch_add(1, Ordering::Relaxed);
+                            let Some(chunk) = chunks_ref.get(chunk_index) else {
+                                break;
+                            };
+                            let mut entropy_values: HashMap<String, f64> = HashMap::new();
+                            for (word, word_count) in *chunk {
+                                entropy_values.insert(
+                                    word.clone(),
+                                    suffix_counts
+                                        .get(word)
+                                        .map(|prefixes| {
+                                            prefixes
+                                                .iter()
+                                                .map(|(_prefix, &count)| {
+                                                    let p: f64 =
+                                                        (count as f64) / (*word_count as f64);
+                                                    if p > 0.0 { -(p * p.log2()) } else { 0.0 }
+                                                })
+                                                .sum()
+                                        })
+                                        .unwrap_or(0.0),
+                                );
+                            }
+                            sender.send(entropy_values)?;
                         }
-
-                        sender.send(entropy_values)?;
                         Ok(())
                     })
                 })
@@ -302,6 +320,7 @@ impl Train for ContextualEntropy {
 
             drop(sender);
 
+            let mut entropy_values = HashMap::new();
             for pvalues in receiver {
                 for (word, value) in pvalues {
                     entropy_values.insert(word, value);

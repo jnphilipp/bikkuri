@@ -28,6 +28,7 @@ use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::iter::repeat_n;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SendError};
 use std::thread;
 use time::{UtcDateTime, format_description::well_known::Rfc3339};
@@ -95,68 +96,76 @@ impl NGramFrequencySurprisal {
         let num_workers = thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(2)
-            - 1;
-        let chunk_size = (texts.len() / num_workers).max(10);
+            .saturating_sub(1)
+            .max(1);
+        let chunk_size = texts.len().div_ceil(num_workers * 4).max(16);
+        let chunks: Vec<&_> = texts.chunks(chunk_size).collect();
+        let next_chunk = AtomicUsize::new(0);
         thread::scope(|scope| -> Result<Vec<Vec<(String, f64)>>, Error> {
             let (sender, receiver) = mpsc::channel::<(usize, Vec<Vec<(String, f64)>>)>();
-
-            let handles: Vec<_> = texts
-                .chunks(chunk_size)
-                .enumerate()
-                .map(|(chunk_index, chunk)| {
+            let handles: Vec<_> = (0..num_workers)
+                .map(|_| {
+                    let chunks_ref = &chunks;
+                    let next = &next_chunk;
                     let sender = sender.clone();
                     scope.spawn(
                         move || -> Result<(), SendError<(usize, Vec<Vec<(String, f64)>>)>> {
-                            let mut surprisal_texts: Vec<Vec<(String, f64)>> = vec![];
-                            for text in chunk {
-                                let mut surprisal_text = vec![];
-                                let mut parts: VecDeque<String> =
-                                    repeat_n("_".to_string(), n - 1).collect();
-                                for word in *text {
-                                    let p: f64;
-                                    let w = word.as_ref().to_string();
-                                    if self.n == 1 {
-                                        if self.counts.contains_key(&w) {
-                                            p = *self.counts.get(&w).unwrap() as f64 / total;
+                            loop {
+                                let chunk_index = next.fetch_add(1, Ordering::Relaxed);
+                                let Some(chunk) = chunks_ref.get(chunk_index) else {
+                                    break;
+                                };
+                                let mut surprisal_texts: Vec<Vec<(String, f64)>> = vec![];
+                                for text in *chunk {
+                                    let mut surprisal_text = vec![];
+                                    let mut parts: VecDeque<String> =
+                                        repeat_n("_".to_string(), n - 1).collect();
+                                    for word in *text {
+                                        let p: f64;
+                                        let w = word.as_ref().to_string();
+                                        if self.n == 1 {
+                                            if self.counts.contains_key(&w) {
+                                                p = *self.counts.get(&w).unwrap() as f64 / total;
+                                            } else {
+                                                p = 1.0 / (total + 1.0);
+                                            }
                                         } else {
-                                            p = 1.0 / (total + 1.0);
+                                            let prefix: String = parts
+                                                .iter()
+                                                .map(String::as_str)
+                                                .collect::<Vec<_>>()
+                                                .join("_");
+                                            if self.suffix_counts.contains_key(&w)
+                                                && self
+                                                    .suffix_counts
+                                                    .get(&w)
+                                                    .unwrap()
+                                                    .contains_key(&prefix)
+                                            {
+                                                p = *self
+                                                    .suffix_counts
+                                                    .get(&w)
+                                                    .unwrap()
+                                                    .get(&prefix)
+                                                    .unwrap()
+                                                    as f64
+                                                    / prefix_count(&prefix);
+                                            } else if self.suffix_counts.contains_key(&w) {
+                                                p = *self.counts.get(&w).unwrap() as f64 / total;
+                                            } else if prefix_count(&prefix) == 0.0 {
+                                                p = 1.0 / (total + 1.0)
+                                            } else {
+                                                p = 1.0 / (prefix_count(&prefix) + 1.0);
+                                            }
+                                            parts.pop_front();
+                                            parts.push_back(w.clone());
                                         }
-                                    } else {
-                                        let prefix: String = parts
-                                            .iter()
-                                            .map(String::as_str)
-                                            .collect::<Vec<_>>()
-                                            .join("_");
-                                        if self.suffix_counts.contains_key(&w)
-                                            && self
-                                                .suffix_counts
-                                                .get(&w)
-                                                .unwrap()
-                                                .contains_key(&prefix)
-                                        {
-                                            p = *self
-                                                .suffix_counts
-                                                .get(&w)
-                                                .unwrap()
-                                                .get(&prefix)
-                                                .unwrap()
-                                                as f64
-                                                / prefix_count(&prefix);
-                                        } else if self.suffix_counts.contains_key(&w) {
-                                            p = *self.counts.get(&w).unwrap() as f64 / total;
-                                        } else if prefix_count(&prefix) == 0.0 {
-                                            p = 1.0 / (total + 1.0)
-                                        } else {
-                                            p = 1.0 / (prefix_count(&prefix) + 1.0);
-                                        }
-                                        parts.pop_front();
-                                        parts.push_back(w.clone());
+                                        surprisal_text.push((w, -p.log2()));
                                     }
-                                    surprisal_text.push((w, -p.log2()));
+                                    surprisal_texts.push(surprisal_text);
                                 }
-                                surprisal_texts.push(surprisal_text);
+                                sender.send((chunk_index, surprisal_texts))?;
                             }
-                            sender.send((chunk_index, surprisal_texts))?;
                             Ok(())
                         },
                     )
@@ -212,39 +221,45 @@ impl Train for NGramFrequencySurprisal {
         let num_workers = thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(2)
-            - 1;
-        let chunk_size = (texts.len() / num_workers).max(10);
+            .saturating_sub(1)
+            .max(1);
+        let chunk_size = texts.len().div_ceil(num_workers * 4).max(16);
+        let chunks: Vec<&_> = texts.chunks(chunk_size).collect();
+        let next_chunk = AtomicUsize::new(0);
         thread::scope(|scope| -> Result<(), Error> {
             let (sender, receiver) =
                 mpsc::channel::<(HashMap<String, i64>, HashMap<String, HashMap<String, i64>>)>();
-
-            let handles: Vec<_> = texts
-                .chunks(chunk_size)
-                .map(|chunk| {
+            let handles: Vec<_> = (0..num_workers)
+                .map(|_| {
+                    let chunks_ref = &chunks;
+                    let next = &next_chunk;
                     let sender = sender.clone();
                     scope.spawn(move || -> Result<(), SendError<(HashMap<String, i64>, HashMap<String, HashMap<String, i64>>)>> {
-                        let mut counts: HashMap<String, i64> = HashMap::new();
-                        let mut suffix_counts: HashMap<String, HashMap<String, i64>> = HashMap::new();
-                        for text in chunk {
-                            let mut parts: VecDeque<String> = repeat_n("_".to_string(), n - 1).collect();
-                            for word in *text {
-                                *counts
-                                    .entry(word.as_ref().to_string())
-                                    .or_insert(0) += 1;
-
-                                if n > 1 {
-                                    let prefix: String = parts.iter().map(String::as_str).collect::<Vec<_>>().join("_");
-                                    *suffix_counts
+                        loop {
+                            let chunk_index = next.fetch_add(1, Ordering::Relaxed);
+                            let Some(chunk) = chunks_ref.get(chunk_index) else { break };
+                            let mut counts: HashMap<String, i64> = HashMap::new();
+                            let mut suffix_counts: HashMap<String, HashMap<String, i64>> = HashMap::new();
+                            for text in *chunk {
+                                let mut parts: VecDeque<String> = repeat_n("_".to_string(), n - 1).collect();
+                                for word in *text {
+                                    *counts
                                         .entry(word.as_ref().to_string())
-                                        .or_default()
-                                        .entry(prefix)
                                         .or_insert(0) += 1;
-                                    parts.pop_front();
-                                    parts.push_back(word.as_ref().to_string());
+                                    if n > 1 {
+                                        let prefix: String = parts.iter().map(String::as_str).collect::<Vec<_>>().join("_");
+                                        *suffix_counts
+                                            .entry(word.as_ref().to_string())
+                                            .or_default()
+                                            .entry(prefix)
+                                            .or_insert(0) += 1;
+                                        parts.pop_front();
+                                        parts.push_back(word.as_ref().to_string());
+                                    }
                                 }
                             }
+                            sender.send((counts, suffix_counts))?;
                         }
-                        sender.send((counts, suffix_counts))?;
                         Ok(())
                     })
                 }).collect();
