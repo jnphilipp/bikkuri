@@ -23,7 +23,7 @@
 
 import unittest
 
-from bikkuri import ContextualEntropy
+from bikkuri.ngram import NGramFrequencyContextualEntropy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import time
@@ -56,7 +56,7 @@ class ContextualEntropyTests(unittest.TestCase):
 
     def test_context_one(self) -> None:
         """Test contextual entropy with context of one."""
-        model = ContextualEntropy(1)
+        model = NGramFrequencyContextualEntropy(1)
         model.train(self.texts)
         self.assertAlmostEqual(
             model.get_entropy_values()["lorem"], 1.8423709931771084, delta=1e-9
@@ -115,7 +115,7 @@ class ContextualEntropyTests(unittest.TestCase):
 
     def test_context_two(self) -> None:
         """Test contextual entropy with context of two."""
-        model = ContextualEntropy(2)
+        model = NGramFrequencyContextualEntropy(2)
         model.train(self.texts)
         self.assertAlmostEqual(
             model.get_entropy_values()["_lorem"], 0.9709505944546686, delta=1e-9
@@ -184,7 +184,7 @@ class ContextualEntropyTests(unittest.TestCase):
 
     def test_context_three(self) -> None:
         """Test contextual entropy with context of three."""
-        model = ContextualEntropy(3)
+        model = NGramFrequencyContextualEntropy(3)
         model.train(self.texts)
         self.assertEqual(model.get_entropy_values()["__amet"], 0.0)
         self.assertEqual(model.get_entropy_values()["__ipsum"], 0.0)
@@ -261,7 +261,7 @@ class ContextualEntropyTests(unittest.TestCase):
     def test_wortschatz(self) -> None:
         """Test contextual entropy on eng_news_2025_100K corpus."""
         # context = 1
-        model = ContextualEntropy(1)
+        model = NGramFrequencyContextualEntropy(1)
         start = time()
         model.train(self.eng_news_2025_100K)
         print(
@@ -314,7 +314,7 @@ class ContextualEntropyTests(unittest.TestCase):
         )
 
         # context = 2
-        model = ContextualEntropy(2)
+        model = NGramFrequencyContextualEntropy(2)
         start = time()
         model.train(self.eng_news_2025_100K)
         print(
@@ -369,7 +369,7 @@ class ContextualEntropyTests(unittest.TestCase):
         )
 
         # context = 3
-        model = ContextualEntropy(3)
+        model = NGramFrequencyContextualEntropy(3)
         start = time()
         model.train(self.eng_news_2025_100K)
         print(
@@ -409,42 +409,44 @@ class ContextualEntropyTests(unittest.TestCase):
 
     def test_ngramfrequencysurprisal_from_into_str(self) -> None:
         """Test from_str and __str__."""
-        model = ContextualEntropy(1)
-        self.assertEqual(ContextualEntropy.from_str(str(model)), model)
+        model = NGramFrequencyContextualEntropy(1)
+        self.assertEqual(NGramFrequencyContextualEntropy.from_str(str(model)), model)
         model.train(self.texts)
-        self.assertEqual(ContextualEntropy.from_str(str(model)), model)
+        self.assertEqual(NGramFrequencyContextualEntropy.from_str(str(model)), model)
 
-        model = ContextualEntropy(2)
-        self.assertEqual(ContextualEntropy.from_str(str(model)), model)
+        model = NGramFrequencyContextualEntropy(2)
+        self.assertEqual(NGramFrequencyContextualEntropy.from_str(str(model)), model)
         model.train(self.texts)
-        self.assertEqual(ContextualEntropy.from_str(str(model)), model)
+        self.assertEqual(NGramFrequencyContextualEntropy.from_str(str(model)), model)
 
         with self.assertRaisesRegex(ValueError, r"Unrecognised format."):
-            ContextualEntropy.from_str("[]")
+            NGramFrequencyContextualEntropy.from_str("[]")
 
         with self.assertRaisesRegex(KeyError, r"__meta__"):
-            ContextualEntropy.from_str("{}")
+            NGramFrequencyContextualEntropy.from_str("{}")
 
         with self.assertRaisesRegex(KeyError, r"context"):
-            ContextualEntropy.from_str('{"__meta__":{"version":"0.0.0"}}')
+            NGramFrequencyContextualEntropy.from_str('{"__meta__":{"version":"0.0.0"}}')
 
         with self.assertRaisesRegex(KeyError, r"counts"):
-            ContextualEntropy.from_str('{"__meta__":{"version":"0.0.0"},"context":1}')
+            NGramFrequencyContextualEntropy.from_str(
+                '{"__meta__":{"version":"0.0.0"},"context":1}'
+            )
 
         with self.assertRaisesRegex(KeyError, r"suffix_counts"):
-            ContextualEntropy.from_str(
+            NGramFrequencyContextualEntropy.from_str(
                 '{"__meta__":{"version":"0.0.0"},"context":1,"counts":{}}'
             )
 
         with self.assertRaisesRegex(KeyError, r"entropy_values"):
-            ContextualEntropy.from_str(
+            NGramFrequencyContextualEntropy.from_str(
                 '{"__meta__":{"version":"0.0.0"},"context":1,"counts":{},'
                 + '"suffix_counts":{}}'
             )
 
         self.assertEqual(
             str(
-                ContextualEntropy.from_str(
+                NGramFrequencyContextualEntropy.from_str(
                     '{"__meta__":{"version":"0.0.0"},"context":1,"counts":{},'
                     + '"suffix_counts":{},"entropy_values":{}}'
                 )
@@ -457,35 +459,35 @@ class ContextualEntropyTests(unittest.TestCase):
         """Test loading and saving."""
         with TemporaryDirectory() as tmp_dir:
             path = Path(tmp_dir) / "contextual_entropy.json"
-            model = ContextualEntropy(1)
+            model = NGramFrequencyContextualEntropy(1)
             model.save(path)
-            self.assertEqual(ContextualEntropy.load(path), model)
+            self.assertEqual(NGramFrequencyContextualEntropy.load(path), model)
             model.train(self.texts)
             model.save(path)
-            self.assertEqual(ContextualEntropy.load(path), model)
+            self.assertEqual(NGramFrequencyContextualEntropy.load(path), model)
 
-            model = ContextualEntropy(2)
+            model = NGramFrequencyContextualEntropy(2)
             model.save(path)
-            self.assertEqual(ContextualEntropy.load(path), model)
+            self.assertEqual(NGramFrequencyContextualEntropy.load(path), model)
             model.train(self.texts)
             model.save(path)
-            self.assertEqual(ContextualEntropy.load(path), model)
+            self.assertEqual(NGramFrequencyContextualEntropy.load(path), model)
 
         with TemporaryDirectory() as tmp_dir:
             path = Path(tmp_dir) / "contextual_entropy.json.gz"
-            model = ContextualEntropy(1)
+            model = NGramFrequencyContextualEntropy(1)
             model.save(path)
-            self.assertEqual(ContextualEntropy.load(path), model)
+            self.assertEqual(NGramFrequencyContextualEntropy.load(path), model)
             model.train(self.texts)
             model.save(path)
-            self.assertEqual(ContextualEntropy.load(path), model)
+            self.assertEqual(NGramFrequencyContextualEntropy.load(path), model)
 
-            model = ContextualEntropy(2)
+            model = NGramFrequencyContextualEntropy(2)
             model.save(path)
-            self.assertEqual(ContextualEntropy.load(path), model)
+            self.assertEqual(NGramFrequencyContextualEntropy.load(path), model)
             model.train(self.texts)
             model.save(path)
-            self.assertEqual(ContextualEntropy.load(path), model)
+            self.assertEqual(NGramFrequencyContextualEntropy.load(path), model)
 
 
 if __name__ == "__main__":

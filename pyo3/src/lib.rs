@@ -24,9 +24,8 @@ extern crate pyo3;
 #[macro_use]
 extern crate pyo3_built;
 
-use bikkurirs::ContextualEntropy;
 use bikkurirs::errors::Error;
-use bikkurirs::ngram::NGramFrequencySurprisal;
+use bikkurirs::ngram::{NGramFrequencyContextualEntropy, NGramFrequencySurprisal};
 use bikkurirs::traits::{Load, Save, Train};
 use pyo3::exceptions;
 use pyo3::prelude::*;
@@ -221,19 +220,19 @@ impl NGramFrequencySurprisalPy {
     }
 }
 
-/// Calculates the surprisal of words, using Shannon Information, based on n-gram frequency.
-#[pyclass(eq, name = "ContextualEntropy")]
+/// Calculate the contextual entropy for each word, based on the frequency of the words.
+#[pyclass(eq, name = "NGramFrequencyContextualEntropy")]
 #[derive(PartialEq)]
-struct ContextualEntropyPy {
-    model: ContextualEntropy,
+struct NGramFrequencyContextualEntropyPy {
+    model: NGramFrequencyContextualEntropy,
 }
 
 #[pymethods]
-impl ContextualEntropyPy {
+impl NGramFrequencyContextualEntropyPy {
     #[new]
     fn __new__(n: usize) -> Result<Self, ErrorPy> {
-        Ok(ContextualEntropyPy {
-            model: ContextualEntropy::new(n)?,
+        Ok(NGramFrequencyContextualEntropyPy {
+            model: NGramFrequencyContextualEntropy::new(n)?,
         })
     }
 
@@ -243,19 +242,19 @@ impl ContextualEntropyPy {
 
     /// Create from a JSON string.
     #[staticmethod]
-    #[pyo3(signature = (s: "str") -> "ContextualEntropy")]
+    #[pyo3(signature = (s: "str") -> "NGramFrequencyContextualEntropy")]
     fn from_str(s: String) -> Result<Self, ErrorPy> {
-        Ok(ContextualEntropyPy {
-            model: s.parse::<ContextualEntropy>()?,
+        Ok(NGramFrequencyContextualEntropyPy {
+            model: s.parse::<NGramFrequencyContextualEntropy>()?,
         })
     }
 
     /// Load from a JSON file.
     #[staticmethod]
-    #[pyo3(signature = (path: "Path") -> "ContextualEntropy")]
+    #[pyo3(signature = (path: "Path") -> "NGramFrequencyContextualEntropy")]
     fn load(path: PathBuf) -> Result<Self, ErrorPy> {
-        Ok(ContextualEntropyPy {
-            model: ContextualEntropy::load(path.as_path())?,
+        Ok(NGramFrequencyContextualEntropyPy {
+            model: NGramFrequencyContextualEntropy::load(path.as_path())?,
         })
     }
 
@@ -326,9 +325,6 @@ pub mod bikkuri {
     use pyo3::prelude::*;
 
     #[pymodule_export]
-    use super::ContextualEntropyPy;
-
-    #[pymodule_export]
     use super::errors;
 
     #[pymodule_export]
@@ -372,6 +368,9 @@ pub mod errors {
 
 #[pyo3::pymodule(submodule, name = "ngram")]
 pub mod ngram {
+    #[pymodule_export]
+    use super::NGramFrequencyContextualEntropyPy;
+
     #[pymodule_export]
     use super::NGramFrequencySurprisalPy;
 }

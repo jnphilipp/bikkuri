@@ -24,8 +24,8 @@ extern crate approx;
 extern crate bikkuri;
 extern crate tempdir;
 
-use bikkuri::ContextualEntropy;
 use bikkuri::errors::Error;
+use bikkuri::ngram::NGramFrequencyContextualEntropy;
 use bikkuri::traits::{Load, Save, Train};
 use std::error;
 use std::fs::File;
@@ -107,7 +107,7 @@ fn texts() -> Vec<Vec<String>> {
 
 #[test]
 fn test_context_one() -> Result<(), Box<dyn error::Error>> {
-    let mut model = ContextualEntropy::new(1)?;
+    let mut model = NGramFrequencyContextualEntropy::new(1)?;
     let texts = texts();
     model.train(&texts)?;
     assert_relative_eq!(
@@ -301,7 +301,7 @@ fn test_context_one() -> Result<(), Box<dyn error::Error>> {
 
 #[test]
 fn test_context_two() -> Result<(), Box<dyn error::Error>> {
-    let mut model = ContextualEntropy::new(2)?;
+    let mut model = NGramFrequencyContextualEntropy::new(2)?;
     let texts = texts();
     model.train(&texts)?;
     assert_relative_eq!(
@@ -454,7 +454,7 @@ fn test_context_two() -> Result<(), Box<dyn error::Error>> {
 
 #[test]
 fn test_context_three() -> Result<(), Box<dyn error::Error>> {
-    let mut model = ContextualEntropy::new(3)?;
+    let mut model = NGramFrequencyContextualEntropy::new(3)?;
     let texts = texts();
     model.train(&texts)?;
     assert_eq!(*model.get_entropy_values().get("__amet").unwrap(), 0.);
@@ -640,7 +640,7 @@ fn test_context_three() -> Result<(), Box<dyn error::Error>> {
 fn test_wortschatz() -> Result<(), Box<dyn error::Error>> {
     let texts = read_sentences()?;
     // context = 1
-    let mut model = ContextualEntropy::new(1)?;
+    let mut model = NGramFrequencyContextualEntropy::new(1)?;
     let start = std::time::Instant::now();
     model.train(&texts)?;
     println!(
@@ -731,7 +731,7 @@ fn test_wortschatz() -> Result<(), Box<dyn error::Error>> {
     );
 
     // context = 2
-    let mut model = ContextualEntropy::new(2)?;
+    let mut model = NGramFrequencyContextualEntropy::new(2)?;
     let start = std::time::Instant::now();
     model.train(&texts)?;
     println!(
@@ -822,7 +822,7 @@ fn test_wortschatz() -> Result<(), Box<dyn error::Error>> {
     );
 
     // context = 3
-    let mut model = ContextualEntropy::new(3)?;
+    let mut model = NGramFrequencyContextualEntropy::new(3)?;
     let start = std::time::Instant::now();
     model.train(&texts)?;
     println!(
@@ -877,48 +877,69 @@ fn test_wortschatz() -> Result<(), Box<dyn error::Error>> {
 #[test]
 fn test_from_into_str() -> Result<(), Box<dyn error::Error>> {
     let texts = texts();
-    let mut model = ContextualEntropy::new(1)?;
-    assert_eq!(model.to_string().parse::<ContextualEntropy>()?, model);
+    let mut model = NGramFrequencyContextualEntropy::new(1)?;
+    assert_eq!(
+        model
+            .to_string()
+            .parse::<NGramFrequencyContextualEntropy>()?,
+        model
+    );
     model.train(&texts)?;
-    assert_eq!(model.to_string().parse::<ContextualEntropy>()?, model);
+    assert_eq!(
+        model
+            .to_string()
+            .parse::<NGramFrequencyContextualEntropy>()?,
+        model
+    );
 
-    let mut model = ContextualEntropy::new(2)?;
-    assert_eq!(model.to_string().parse::<ContextualEntropy>()?, model);
+    let mut model = NGramFrequencyContextualEntropy::new(2)?;
+    assert_eq!(
+        model
+            .to_string()
+            .parse::<NGramFrequencyContextualEntropy>()?,
+        model
+    );
     model.train(&texts)?;
-    assert_eq!(model.to_string().parse::<ContextualEntropy>()?, model);
+    assert_eq!(
+        model
+            .to_string()
+            .parse::<NGramFrequencyContextualEntropy>()?,
+        model
+    );
 
-    let p = "".parse::<ContextualEntropy>();
+    let p = "".parse::<NGramFrequencyContextualEntropy>();
     assert!(p.is_err());
     assert!(matches!(p, Err(Error::UnrecognisedFormat)));
 
-    let p = "[]".parse::<ContextualEntropy>();
+    let p = "[]".parse::<NGramFrequencyContextualEntropy>();
     assert!(p.is_err());
     assert!(matches!(p, Err(Error::UnrecognisedFormat)));
 
-    let p = "{}".parse::<ContextualEntropy>();
+    let p = "{}".parse::<NGramFrequencyContextualEntropy>();
     assert!(p.is_err());
     assert!(matches!(p, Err(Error::MissingKey(_))));
 
-    let p = "{\"__meta__\":{\"version\":\"0.0.0\"}}".parse::<ContextualEntropy>();
+    let p = "{\"__meta__\":{\"version\":\"0.0.0\"}}".parse::<NGramFrequencyContextualEntropy>();
     assert!(p.is_err());
     assert!(matches!(p, Err(Error::MissingKey(_))));
 
-    let p = "{\"__meta__\":{\"version\":\"0.0.0\"},\"context\":2}".parse::<ContextualEntropy>();
+    let p = "{\"__meta__\":{\"version\":\"0.0.0\"},\"context\":2}"
+        .parse::<NGramFrequencyContextualEntropy>();
     assert!(p.is_err());
     assert!(matches!(p, Err(Error::MissingKey(_))));
 
     let p = "{\"__meta__\":{\"version\":\"0.0.0\"},\"context\":2,\"counts\":{}}"
-        .parse::<ContextualEntropy>();
+        .parse::<NGramFrequencyContextualEntropy>();
     assert!(p.is_err());
     assert!(matches!(p, Err(Error::MissingKey(_))));
 
     let p =
         "{\"__meta__\":{\"version\":\"0.0.0\"},\"context\":2,\"counts\":{},\"suffix_counts\":{}}"
-            .parse::<ContextualEntropy>();
+            .parse::<NGramFrequencyContextualEntropy>();
     assert!(p.is_err());
     assert!(matches!(p, Err(Error::MissingKey(_))));
 
-    let p = "{\"__meta__\":{\"version\":\"0.0.0\"},\"context\":2,\"counts\":{},\"suffix_counts\":{},\"entropy_values\":{}}".parse::<ContextualEntropy>();
+    let p = "{\"__meta__\":{\"version\":\"0.0.0\"},\"context\":2,\"counts\":{},\"suffix_counts\":{},\"entropy_values\":{}}".parse::<NGramFrequencyContextualEntropy>();
     assert!(p.is_ok());
 
     Ok(())
@@ -931,36 +952,36 @@ fn test_save_and_load() -> Result<(), Box<dyn error::Error>> {
     let path = tmp_dir.path().join("context_entropy.json");
 
     write!(File::create(&path)?, "[]")?;
-    let r = ContextualEntropy::load(&path);
+    let r = NGramFrequencyContextualEntropy::load(&path);
     assert!(r.is_err());
     assert!(matches!(r, Err(Error::UnrecognisedFormat)));
 
     write!(File::create(&path)?, "{{}}")?;
-    let r = ContextualEntropy::load(&path);
+    let r = NGramFrequencyContextualEntropy::load(&path);
     assert!(r.is_err());
     assert!(matches!(r, Err(Error::MissingKey(_))));
 
-    let mut model = ContextualEntropy::new(2)?;
+    let mut model = NGramFrequencyContextualEntropy::new(2)?;
     model.train(&texts)?;
     model.save(&path)?;
-    assert_eq!(ContextualEntropy::load(&path)?, model);
+    assert_eq!(NGramFrequencyContextualEntropy::load(&path)?, model);
 
     let path = tmp_dir.path().join("context_entropy.json.gz");
 
     write!(File::create(&path)?, "[]")?;
-    let r = ContextualEntropy::load(&path);
+    let r = NGramFrequencyContextualEntropy::load(&path);
     assert!(r.is_err());
     assert!(matches!(r, Err(Error::UnrecognisedFormat)));
 
     write!(File::create(&path)?, "{{}}")?;
-    let r = ContextualEntropy::load(&path);
+    let r = NGramFrequencyContextualEntropy::load(&path);
     assert!(r.is_err());
     assert!(matches!(r, Err(Error::MissingKey(_))));
 
-    let mut model = ContextualEntropy::new(2)?;
+    let mut model = NGramFrequencyContextualEntropy::new(2)?;
     model.train(&texts)?;
     model.save(&path)?;
-    assert_eq!(ContextualEntropy::load(&path)?, model);
+    assert_eq!(NGramFrequencyContextualEntropy::load(&path)?, model);
 
     Ok(())
 }

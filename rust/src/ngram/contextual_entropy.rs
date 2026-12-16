@@ -33,10 +33,10 @@ use std::thread;
 use time::{UtcDateTime, format_description::well_known::Rfc3339};
 
 /// Calculate the contextual entropy for each word, based on the frequency of the words.
-/// `context` defines the number of words used as context
+/// `context` defines the number of words used as context (n-grams)
 /// Based on Wilcox et. al., Testing the Predictions of Surprisal Theory in 11 Languages, https://doi.org/10.1162/tacl a 00612
 #[derive(Clone, Debug)]
-pub struct ContextualEntropy {
+pub struct NGramFrequencyContextualEntropy {
     context: usize,
     counts: HashMap<String, i64>,
     suffix_counts: HashMap<String, HashMap<String, i64>>,
@@ -44,9 +44,9 @@ pub struct ContextualEntropy {
     meta: HashMap<String, String>,
 }
 
-impl ContextualEntropy {
-    /// Create new ContextutalEntropy with given context, which needs to be at least 1.
-    pub fn new(context: usize) -> Result<ContextualEntropy, Error> {
+impl NGramFrequencyContextualEntropy {
+    /// Create new contextutal entropy with given context, which needs to be at least 1.
+    pub fn new(context: usize) -> Result<NGramFrequencyContextualEntropy, Error> {
         if context == 0 {
             return Err(Error::EmptyContext);
         }
@@ -55,7 +55,7 @@ impl ContextualEntropy {
             ("version".to_string(), env!("CARGO_PKG_VERSION").to_string()),
             ("created_at".to_string(), now.format(&Rfc3339).unwrap()),
         ]);
-        Ok(ContextualEntropy {
+        Ok(NGramFrequencyContextualEntropy {
             context,
             counts: HashMap::new(),
             suffix_counts: HashMap::new(),
@@ -172,10 +172,10 @@ impl ContextualEntropy {
     }
 }
 
-impl Load for ContextualEntropy {}
-impl Save for ContextualEntropy {}
+impl Load for NGramFrequencyContextualEntropy {}
+impl Save for NGramFrequencyContextualEntropy {}
 
-impl Train for ContextualEntropy {
+impl Train for NGramFrequencyContextualEntropy {
     /// Calculate the underlying frequencies for the later entropy calculations.
     /// Multiple calls will update the frequencies.
     fn train<T, U, S: AsRef<str>>(&mut self, texts: &T) -> Result<(), Error>
@@ -346,7 +346,7 @@ impl Train for ContextualEntropy {
     }
 }
 
-impl fmt::Display for ContextualEntropy {
+impl fmt::Display for NGramFrequencyContextualEntropy {
     /// Display a n-gram frequency surprisal as a JSON str.
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{{\"__meta__\":{{")?;
@@ -431,7 +431,7 @@ impl fmt::Display for ContextualEntropy {
     }
 }
 
-impl FromStr for ContextualEntropy {
+impl FromStr for NGramFrequencyContextualEntropy {
     type Err = Error;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let re = Regex::new(
@@ -599,7 +599,7 @@ impl FromStr for ContextualEntropy {
                     return Err(Error::UnrecognisedFormat);
                 }
 
-                Ok(ContextualEntropy {
+                Ok(NGramFrequencyContextualEntropy {
                     context,
                     counts,
                     suffix_counts,
@@ -648,7 +648,7 @@ impl FromStr for ContextualEntropy {
     }
 }
 
-impl PartialEq for ContextualEntropy {
+impl PartialEq for NGramFrequencyContextualEntropy {
     fn eq(&self, other: &Self) -> bool {
         self.context == other.context
             && self.meta == other.meta

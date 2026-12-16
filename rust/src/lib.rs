@@ -19,12 +19,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-mod contextual_entropy;
 mod utils;
 
-pub use contextual_entropy::ContextualEntropy;
 pub use errors::Error;
-pub use ngram::NGramFrequencySurprisal;
 
 pub mod errors;
 pub mod ngram;
